@@ -144,7 +144,17 @@ def _external_docs(cfg: dict[str,Any], *, progress: Progress, client: Any, model
 
 def resolve_document_corpus(cfg: dict[str,Any], work_dir: Path, *, stage: Progress=None, client: Any=None, model: str="") -> tuple[list[SourceDoc],dict[str,Any]]:
     mode=str(_section(cfg,"pipeline").get("modo_entrada") or "documentos_locais").strip()
-    if mode=="documentos_locais": return discover_local_documents(cfg,work_dir)
+    # Aquisição dirigida é opcional e não substitui o fluxo PRISMA existente.
+    acquisition_info = None
+    if mode in {"documentos_locais", "corpus_hibrido"}:
+        from academic_pipeline.bibliographic_source_acquisition import acquire_bibliographic_sources
+        acquisition_info = acquire_bibliographic_sources(cfg, progress=stage)
+    if mode=="documentos_locais":
+        docs, info = discover_local_documents(cfg, work_dir)
+        if acquisition_info is not None:
+            info = dict(info)
+            info["aquisicao_bibliografica"] = acquisition_info
+        return docs, info
     if mode not in {"corpus_externo","corpus_hibrido"}: raise RuntimeError(f"[pipeline].modo_entrada={mode!r} não é um modo documental suportado por este runtime.")
     local_docs=[]; local_info={}
     if mode=="corpus_hibrido":
@@ -156,6 +166,8 @@ def resolve_document_corpus(cfg: dict[str,Any], work_dir: Path, *, stage: Progre
     merged=_dedupe_docs([*local_docs,*external_docs]); minimum,_,maximum,_,_=_selection_contract(cfg)
     if len(merged)>maximum: merged=merged[:maximum]
     if len(merged)<minimum: raise RuntimeError(f"Corpus {mode} insuficiente após deduplicação: {len(merged)} texto(s); mínimo={minimum}.")
-    return merged,{"mode":mode,"local":local_info,"external":external_info,"admitted_documents":len(merged)}
+    result_info={"mode":mode,"local":local_info,"external":external_info,"admitted_documents":len(merged)}
+    if acquisition_info is not None: result_info["aquisicao_bibliografica"] = acquisition_info
+    return merged,result_info
 
 __all__=["resolve_document_corpus"]

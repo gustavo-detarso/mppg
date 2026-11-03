@@ -107,6 +107,22 @@ template = "profile://templates/template_atividade.org"
 validator = "profile://validators/atividade_rules.toml"
 description = "Atividade acadêmica FGV com Ficha Técnica, logo e barra degradê."
 
+[layouts.atividade_fgv_compacta]
+genero_academico = "atividade"
+front_matter = "atividade_fgv_compacta"
+classe_latex = "fgv-paper"
+template = "profile://templates/template_atividade_compacta.org"
+validator = "profile://validators/atividade_rules.toml"
+description = "Atividade FGV com Ficha Técnica compacta; paginação única opcional no TOML."
+
+[layouts.fgv_ficha_debate]
+genero_academico = "atividade"
+front_matter = "fgv_ficha_debate"
+classe_latex = "fgv-paper"
+template = "profile://templates/template_fgv_ficha_debate.org"
+validator = "profile://validators/atividade_rules.toml"
+description = "Ficha de debate FGV: cinco itens, texto 12 pt simples, Ficha Técnica 10 pt, sem referências impressas; .bib preservado."
+
 [layouts.fichamento_qualitativo]
 genero_academico = "atividade"
 front_matter = "fichamento_qualitativo"
