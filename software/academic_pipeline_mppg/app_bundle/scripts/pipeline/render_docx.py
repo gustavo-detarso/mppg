@@ -248,7 +248,8 @@ def render_markdown_for_pandoc(doc_model: AcademicDocument, out_dir: Path, cfg: 
                 lines += ["> " + block.text.replace("\n", "\n> "), ""]
             elif block.type == "figure" and block.path:
                 lines += [f"![{block.title}]({block.path})", ""]
-    lines += ["# REFERÊNCIAS", "", "::: {#refs}", ":::", ""]
+    if str((cfg or {}).get("documento", {}).get("layout") or "") != "fgv_ficha_debate":
+        lines += ["# REFERÊNCIAS", "", "::: {#refs}", ":::", ""]
     for fig in doc_model.figures:
         if fig.placement == "after_references":
             lines += ["\\newpage", "", "# " + fig.title, "", f"![{fig.title}]({fig.path})", ""]
@@ -285,7 +286,9 @@ def _render_docx_with_pandoc(doc_model: AcademicDocument, output_path: Path, bib
 def render_docx(doc_model: AcademicDocument, output_path: Path, bib_path: Path | None = None, reference_docx: Path | None = None, cfg: dict[str, Any] | None = None) -> Path:
     cfg = cfg or {}
     docx_cfg = cfg.get("docx", {}) if isinstance(cfg.get("docx"), dict) else {}
-    if bool(docx_cfg.get("usar_pandoc", False)):
+    is_debate = str((cfg.get("documento") or {}).get("layout") or "").strip() == "fgv_ficha_debate"
+    # Pandoc não reproduz o quadro institucional específico de uma página.
+    if bool(docx_cfg.get("usar_pandoc", False)) and not is_debate:
         rendered = _render_docx_with_pandoc(doc_model, output_path, bib_path, reference_docx, cfg)
         if rendered:
             return rendered
@@ -311,7 +314,8 @@ def render_docx(doc_model: AcademicDocument, output_path: Path, bib_path: Path |
         for i, (a, b) in enumerate(rows):
             table.cell(i, 0).text = a
             table.cell(i, 1).text = b
-        doc.add_page_break()
+        if not is_debate:
+            doc.add_page_break()
     else:
         for text in [meta.instituicao, meta.programa, meta.curso, meta.disciplina, meta.titulo, meta.autor, meta.tipo_trabalho, meta.professor, meta.cidade, meta.ano or meta.data]:
             if not text:
@@ -326,7 +330,7 @@ def render_docx(doc_model: AcademicDocument, output_path: Path, bib_path: Path |
                 r.font.size = Pt(14)
         doc.add_page_break()
 
-    if doc_model.abstract and doc_model.abstract.texto and not _paper_abstract_sidecar_exists(output_path, cfg):
+    if not is_debate and doc_model.abstract and doc_model.abstract.texto and not _paper_abstract_sidecar_exists(output_path, cfg):
         doc.add_heading(doc_model.abstract.titulo.upper(), level=1)
         p = doc.add_paragraph(doc_model.abstract.texto)
         p.paragraph_format.line_spacing = 1.5
@@ -379,13 +383,14 @@ def render_docx(doc_model: AcademicDocument, output_path: Path, bib_path: Path |
             elif block.type == "page_break":
                 doc.add_page_break()
 
-    doc.add_heading("REFERÊNCIAS", level=1)
-    used = doc_model.bibliography.entries_used or list(refs.keys())
-    for key in used:
-        if key in refs:
-            p = doc.add_paragraph(reference_text(key, refs[key]))
-            p.paragraph_format.left_indent = Cm(1.25)
-            p.paragraph_format.first_line_indent = Cm(-1.25)
+    if not is_debate:
+        doc.add_heading("REFERÊNCIAS", level=1)
+        used = doc_model.bibliography.entries_used or list(refs.keys())
+        for key in used:
+            if key in refs:
+                p = doc.add_paragraph(reference_text(key, refs[key]))
+                p.paragraph_format.left_indent = Cm(1.25)
+                p.paragraph_format.first_line_indent = Cm(-1.25)
 
     for fig in doc_model.figures:
         if fig.placement == "after_references":

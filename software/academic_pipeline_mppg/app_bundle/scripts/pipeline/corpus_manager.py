@@ -232,6 +232,12 @@ def collect_orientation_docs(cfg: dict[str, Any], work_dir: Path) -> list[Source
             continue
         files: list[Path] = []
         if p.is_file() and p.suffix.lower() == ".zip":
+            if not zipfile.is_zipfile(p):
+                raise RuntimeError(
+                    f"Orientações inválidas: {p} tem extensão .zip, mas não é um ZIP. "
+                    "No Wizard, selecione o arquivo original e copie-o novamente; "
+                    "não renomeie TXT/PDF para ZIP."
+                )
             files = [x for x in safe_extract_zip(p, orient_dir / slugify(p.stem)) if x.is_file() and x.suffix.lower() in READABLE_SUFFIXES]
         elif p.is_file() and p.suffix.lower() in READABLE_SUFFIXES:
             files = [p]

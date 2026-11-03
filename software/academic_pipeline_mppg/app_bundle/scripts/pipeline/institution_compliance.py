@@ -211,7 +211,15 @@ def _check_org(cfg: dict[str, Any], rules: dict[str, Any], org_path: Path | None
     else:
         _add(items, "pass", "org.citations_clean", "Não há <empty citation> nem Org Cite cru no ORG.")
 
-    if "\\printbibliography" in text or "#+PRINT_BIBLIOGRAPHY" in text.upper() or "referencias" in lower:
+    is_debate = str(_cfg_section(cfg, "documento").get("layout") or "").strip() == "fgv_ficha_debate"
+    if is_debate:
+        # .bib e \addbibresource no cabeçalho são apenas rastreabilidade interna.
+        printed = bool(re.search(r"(?im)^\s*#\+PRINT_BIBLIOGRAPHY\b|\\printbibliography\b|^\*+\s+(?:refer[eê]ncias|bibliografia)\s*$", text))
+        if printed:
+            _add(items, "fail", "org.references", "Ficha de debate não deve imprimir referências bibliográficas.")
+        else:
+            _add(items, "pass", "org.references", "Ficha sem seção de referências, conforme layout fgv_ficha_debate.")
+    elif "\\printbibliography" in text or "#+PRINT_BIBLIOGRAPHY" in text.upper() or "referencias" in lower:
         _add(items, "pass", "org.references", "Referências/bibliografia identificadas no ORG.")
     else:
         _add(items, "fail", "org.references", "Não identifiquei seção de referências/bibliografia no ORG.")
@@ -234,7 +242,9 @@ def _check_org(cfg: dict[str, Any], rules: dict[str, Any], org_path: Path | None
             # LaTeX visual (tcolorbox). Neste último caso, ela não gera numeração de
             # seção e portanto também está correta.
             has_unnumbered_heading = bool(re.search(r"(?is)^\*+\s+Ficha\s+T[eé]cnica.*?:UNNUMBERED:\s*t", text))
-            has_raw_visual_box = bool(re.search(r"(?is)\\begin\{tcolorbox\}\[[^\]]*title\s*=\s*Ficha\s+T[eé]cnica", text))
+            has_raw_visual_box = bool(re.search(
+                r"(?is)\\begin\{tcolorbox\}\[[^\]]*?\btitle\s*=\s*\{?\s*Ficha\s+T[eé]cnica\s*\}?", text
+            ))
             if has_unnumbered_heading or has_raw_visual_box:
                 _add(items, "pass", "activity.ficha_tecnica", "Ficha Técnica identificada como elemento não numerado/visual.")
             else:
@@ -333,6 +343,17 @@ def run_institution_compliance(
     if pdf_path:
         if pdf_path.exists() and pdf_path.stat().st_size > 0:
             _add(items, "pass", "pdf.exists", "PDF encontrado e não vazio.", str(pdf_path))
+            if str(_cfg_section(cfg, "documento").get("layout") or "").strip() == "fgv_ficha_debate":
+                from pypdf import PdfReader
+                try:
+                    pages = len(PdfReader(str(pdf_path)).pages)
+                except Exception as exc:
+                    _add(items, "fail", "pdf.single_page", f"Não foi possível auditar páginas: {exc}")
+                else:
+                    _add(
+                        items, "pass" if pages == 1 else "fail", "pdf.single_page",
+                        f"Ficha de debate: {pages} página(s); exigida exatamente uma.",
+                    )
         else:
             _add(items, "warn", "pdf.exists", "PDF informado, mas não encontrado ou vazio.", str(pdf_path))
 

@@ -111,7 +111,9 @@ def _org_scan(org_path: Path | None) -> dict[str, Any]:
     }
 
 
-def build_quality_report(document: AcademicDocument, *, org_path: Path | None = None, bib_keys: list[str] | None = None) -> dict[str, Any]:
+def build_quality_report(document: AcademicDocument, *, org_path: Path | None = None, bib_keys: list[str] | None = None, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    layout = str((cfg or {}).get("documento", {}).get("layout") or "") if isinstance((cfg or {}).get("documento", {}), dict) else ""
+    is_debate = layout.strip() == "fgv_ficha_debate"
     bib_keys = bib_keys or list(document.bibliography.entries_used or [])
     section_stats = []
     total_words = 0
@@ -130,14 +132,15 @@ def build_quality_report(document: AcademicDocument, *, org_path: Path | None = 
     missing_in_bib = sorted(k for k in cited if bib_keys and k not in set(bib_keys))
     if missing_in_bib:
         warnings.append("Há citações sem chave no .bib: " + ", ".join(missing_in_bib))
-    if document.bibliography.entries_used:
+    if document.bibliography.entries_used and not is_debate:
         not_cited = sorted(k for k in document.bibliography.entries_used if k not in set(cited))
     else:
         not_cited = []
-    if not any("conclus" in normalize_title_loose(s.title) or "consideracoes finais" in normalize_title_loose(s.title) for s in document.sections):
-        warnings.append("Não identifiquei seção de conclusão/considerações finais.")
-    if total_words < 900 and document.metadata.tipo_documento in {"paper", "atividade", "pesquisa"}:
-        warnings.append(f"Texto possivelmente curto para {document.metadata.tipo_documento}: {total_words} palavras.")
+    if not is_debate:
+        if not any("conclus" in normalize_title_loose(s.title) or "consideracoes finais" in normalize_title_loose(s.title) for s in document.sections):
+            warnings.append("Não identifiquei seção de conclusão/considerações finais.")
+        if total_words < 900 and document.metadata.tipo_documento in {"paper", "atividade", "pesquisa"}:
+            warnings.append(f"Texto possivelmente curto para {document.metadata.tipo_documento}: {total_words} palavras.")
     org_diagnostics = _org_scan(org_path)
     if org_diagnostics.get("contains_empty_citation"):
         warnings.append("ORG contém <empty citation>.")
@@ -148,6 +151,7 @@ def build_quality_report(document: AcademicDocument, *, org_path: Path | None = 
     return {
         "title": document.metadata.titulo,
         "type": document.metadata.tipo_documento,
+        "layout": layout,
         "total_words": total_words,
         "sections": section_stats,
         "citations_total": len(cited),
@@ -168,7 +172,8 @@ def render_quality_markdown(report: dict[str, Any]) -> str:
         f"- Título: {report.get('title', '')}",
         f"- Tipo: {report.get('type', '')}",
         f"- Total de palavras: {report.get('total_words', 0)}",
-        f"- Citações únicas: {report.get('citations_total', 0)}",
+        ("- Citações estruturadas: dispensadas neste layout" if report.get("layout") == "fgv_ficha_debate"
+         else f"- Citações únicas: {report.get('citations_total', 0)}"),
         f"- Status: {'OK' if report.get('ok') else 'REVISAR'}",
         "",
         "## Palavras por seção",

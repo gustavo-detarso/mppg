@@ -174,6 +174,17 @@ def maybe_copy_to_project(src: str, dst: Path) -> str:
     if p.exists() and p.resolve() != dst.resolve():
         dst.parent.mkdir(parents=True, exist_ok=True)
         if p.is_file():
+            if dst.suffix.lower() == ".zip":
+                from zipfile import ZipFile, ZIP_DEFLATED, is_zipfile
+                if p.suffix.lower() == ".zip":
+                    if not is_zipfile(p):
+                        raise ValueError(f"Arquivo de orientações não é um ZIP válido: {p}")
+                    shutil.copy2(p, dst)
+                else:
+                    # Nunca renomeie um arquivo comum para .zip sem compactar.
+                    with ZipFile(dst, "w", ZIP_DEFLATED) as zf:
+                        zf.write(p, arcname=p.name)
+                return str(dst)
             shutil.copy2(p, dst)
             return str(dst)
     return src
@@ -4008,6 +4019,8 @@ def render_toml(data: dict[str, Any]) -> str:
         lines.append("")
 
     lines.append("[atividade]")
+    if str(data.get("layout") or "").strip() == "fgv_ficha_debate":
+        lines.append("pagina_unica = true")
     lines.append(f"curso = {tstr(data.get('curso', ''))}")
     lines.append(f"turma = {tstr(data.get('turma', ''))}")
     lines.append(f"polo = {tstr(data.get('polo', ''))}")
@@ -4998,6 +5011,10 @@ def _generate_interactive_with_wizard_documentos_locais(
 # Execução direta deste arquivo também funciona, pois main() chama o nome
 # global generate_interactive em tempo de execução.
 generate_interactive = _generate_interactive_with_wizard_documentos_locais
+
+# Extensão opcional e retrocompatível: captura de referências após salvar o TOML.
+from academic_pipeline.bibliographic_wizard_addon import attach_wizard_acquisition
+generate_interactive = attach_wizard_acquisition(generate_interactive)
 # <<< PATCH_WIZARD_DOCUMENTOS_LOCAIS_V4 <<<
 
 

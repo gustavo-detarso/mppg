@@ -270,7 +270,7 @@ def run_document_stage_001(args, runtime):
             bib_path = runtime['Path'](args.bib).expanduser().resolve()
             if bib_path.exists():
                 bib_keys = [runtime['k'] for e in split_bib_entries(bib_path.read_text(encoding='utf-8', errors='ignore')) if (k := bib_entry_key(e))]
-        report = runtime['build_quality_report'](document, org_path=org, bib_keys=bib_keys or list(document.bibliography.entries_used or []))
+        report = runtime['build_quality_report'](document, org_path=org, bib_keys=bib_keys or list(document.bibliography.entries_used or []), cfg=runtime.get('cfg'))
         out = document_json.with_suffix('.quality_report.md')
         runtime['write_quality_report'](report, out)
         print(f'Relatório de qualidade: {out}')
@@ -362,6 +362,15 @@ def run_document_stage_006(args, runtime):
         pdf_engine = str(runtime['latex_cfg'].get('pdf_engine') or 'lualatex')
         runtime['stage']('Compilando PDF via Emacs/LaTeX')
         pdf_path = runtime['run_compile_sequence'](runtime['org_path'], academic_writing=academic_writing, latex_extra_path=latex_extra, pdf_engine=pdf_engine)
+        if str(runtime['doc_cfg'].get('layout') or '').strip() == 'fgv_ficha_debate' and pdf_path:
+            from pypdf import PdfReader
+            pages = len(PdfReader(str(pdf_path)).pages)
+            if pages != 1:
+                raise RuntimeError(
+                    f"fgv_ficha_debate gerou {pages} páginas; exigida 1. "
+                    "Reduza/revise o conteúdo dos cinco itens no document.json e execute --somente-renderizar. "
+                    f"PDF de diagnóstico preservado: {pdf_path}"
+                )
     _ap003d_values = {}
     for _ap003d_name in ('academic_writing', 'latex_extra', 'pdf_engine', 'pdf_path'):
         if _ap003d_name in locals():
@@ -377,7 +386,14 @@ def run_document_stage_007(args, runtime):
         if runtime['paper_abstract_bundle']:
             runtime['stage']('Inserindo resumo e palavras-chave no DOCX')
             runtime['inject_paper_abstracts_into_docx'](docx_path, runtime['paper_abstract_bundle'], runtime['main_document_abstract_languages'](runtime['cfg']))
-        docx_validation = runtime['validate_docx_file'](docx_path, expected_title=runtime['document'].metadata.titulo, require_references=bool(runtime['document'].bibliography.entries_used))
+        docx_validation = runtime['validate_docx_file'](
+            docx_path,
+            expected_title=runtime['document'].metadata.titulo,
+            require_references=(
+                bool(runtime['document'].bibliography.entries_used)
+                and str(runtime['doc_cfg'].get('layout') or '').strip() != 'fgv_ficha_debate'
+            ),
+        )
         if docx_validation and docx_validation.get('warnings'):
             runtime['warnings'].extend([f"DOCX: {w}" for w in docx_validation.get('warnings', [])])
     _ap003d_values = {}
@@ -419,7 +435,7 @@ def run_document_stage_010(args, runtime):
     return DocumentStageResult(False, None, _ap003d_values)
 
 def run_document_stage_011(args, runtime):
-    quality = runtime['build_quality_report'](runtime['document'], org_path=runtime['org_path'], bib_keys=runtime['bib_keys'])
+    quality = runtime['build_quality_report'](runtime['document'], org_path=runtime['org_path'], bib_keys=runtime['bib_keys'], cfg=runtime['cfg'])
     _ap003d_values = {}
     for _ap003d_name in ('quality',):
         if _ap003d_name in locals():

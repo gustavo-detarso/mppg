@@ -1,0 +1,56 @@
+{
+  "id": "MPPG-FICHA-DEBATE-20261103",
+  "base_version": "rc10.7.45",
+  "arquivos": [
+    {
+      "path": "academic_pipeline/bibliographic_source_acquisition.py",
+      "sha256_original": "a43d8f92323661de682c6dd0576f44fe341bb3001c65d0dc25ff3790c146b2bf",
+      "sha256_corrigido": "57a3e555d45faaf850dae3c28d74b752d74d7a8d1f983979e89420c746d0cd42"
+    },
+    {
+      "path": "academic_pipeline/default_runtime.py",
+      "sha256_original": "1c2524a2aaa7561206be972647ee8f022b0194e11b440b53aa58ccf90dc9a351",
+      "sha256_corrigido": "73a303d08e93732c793acae3408e47e8af41adf41c47e2230f7b68292c9bdc0b"
+    },
+    {
+      "path": "academic_pipeline/document_orchestration.py",
+      "sha256_original": "62a8eeb2caa7a0170c83618112e432eec1512fc0e7bd6502f857b93be7bb8ae2",
+      "sha256_corrigido": "1107ea086dde8a52e783740f918951bc3e7d82ec388c798e7848f87ec39f5209"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/academic_pipeline_toml_generator_interativo.py",
+      "sha256_original": "9318fa5012763f88fe9c03c33ef73014d3f8de779c7782ac0e3a14c065f3fb76",
+      "sha256_corrigido": "1cd98153f6117b42f97c36341179e309767962c522e966ad92e31be717f7fc92"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/corpus_manager.py",
+      "sha256_original": "b240573df7e930283e26d91a8808eff81280b3da854faf75bc5ce33d12679712",
+      "sha256_corrigido": "a7cdaa09ceadbc251db7deae8a43db2536b392f93180b7579ec409f4d1514236"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/document_builder.py",
+      "sha256_original": "9a281a15a1e952c0de8be274c82b17a7db2720de50176ccbce380baf52e2ea0f",
+      "sha256_corrigido": "602eb8cca31c23b478cf7a79a6035183bc34e6e8fb6f8143676595305e11510d"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/institution_compliance.py",
+      "sha256_original": "5117477811204e8ab59642e7bfe63c361995b089cc7985f8aa747932109fae4a",
+      "sha256_corrigido": "2e8292ec7527d4e7dbee9a4ecda7d993478bf9a6e35b4d9088681e7173413a3b"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/quality_report.py",
+      "sha256_original": "ba57aa48ec5099d5c83c893354f4d2855fb3d153109d086f03b04841a2a705f6",
+      "sha256_corrigido": "60ecd95448302f65988172f20b8be0c080fe4abfc3e30c9c24865c4db38c73b9"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/render_docx.py",
+      "sha256_original": "118720fdbedbad31e089de3018802c70ec7c4f0d608655a3abb80bd58fd207cb",
+      "sha256_corrigido": "27223eed864a4e8826e436fb51e83e3fd98086ec17a006eccb128b013eb14afd"
+    },
+    {
+      "path": "app_bundle/scripts/pipeline/render_org_latex.py",
+      "sha256_original": "188fbc99415c409f508f63c52948933d8182280ae144db9c394f9672c7805414",
+      "sha256_corrigido": "3ec5decf09a72b1a76593bab5e9a158e9f60fa948cc66d7c6b5d5f9b30a8bb78"
+    }
+  ]
+}

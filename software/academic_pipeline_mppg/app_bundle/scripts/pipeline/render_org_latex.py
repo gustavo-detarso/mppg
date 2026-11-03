@@ -580,8 +580,17 @@ def render_activity_front_matter(doc: AcademicDocument, bib_filename: str, cfg: 
     """
     meta = doc.metadata
     atividade = _cfg_section(cfg, "atividade")
+    # Variante explícita: não modifica o layout atividade_fgv existente.
+    documento_cfg = _cfg_section(cfg, "documento")
+    compacto = str(documento_cfg.get("layout", "")).strip() in {"atividade_fgv_compacta", "fgv_ficha_debate"}
     latex_cfg = _cfg_section(cfg, "latex")
     logo_path = _as_latex_graphics_path(latex_cfg.get("fgv_logo_path"), "fgv.png", cfg=cfg)
+    # MPPG_FGV_COMPACTA_LOGO_PATH_V1
+    if compacto:
+        logo_asset = (Path(__file__).resolve().parents[2] / "misc" / "fgv.png")
+        if not logo_asset.is_file():
+            raise FileNotFoundError(f"Logotipo FGV não encontrado: {logo_asset}")
+        logo_path = logo_asset.as_posix()
 
     curso = _first_nonempty(meta.curso, atividade.get("curso"))
     turma = _first_nonempty(meta.turma, atividade.get("turma"))
@@ -640,13 +649,13 @@ def render_activity_front_matter(doc: AcademicDocument, bib_filename: str, cfg: 
         "#+begin_export latex",
         "\\begingroup",
         "\\linespread{1}\\selectfont",
-        "\\vspace*{6pt}",
+        "\\vspace*{0pt}" if compacto else "\\vspace*{0pt}",
         "\\setlength{\\parindent}{0pt}",
         "\\begin{tcolorbox}[colback=FGVHeaderBlueLight!9,colframe=FGVHeaderBlueDark,",
         "colbacktitle=FGVHeaderBlueDark,coltitle=white,title={Ficha Técnica},",
-        "fonttitle=\\bfseries,toptitle=5pt,bottomtitle=4pt,boxrule=0.55pt,sharp corners,arc=0pt,",
-        "left=7pt,right=7pt,top=5pt,bottom=5pt,boxsep=0pt,before skip=0pt,after skip=13pt]",
-        "\\begingroup\\fontsize{10}{12}\\selectfont",
+        "fonttitle=\\bfseries,toptitle=1pt,bottomtitle=1pt,boxrule=0.55pt,sharp corners,arc=0pt,",
+        "left=7pt,right=7pt,top=1pt,bottom=1pt,boxsep=0pt,before skip=0pt,after skip=0pt]",
+        "\\begingroup\\fontsize{12}{14.4}\\selectfont" if compacto else "\\\\begingroup\\\\fontsize{10}{10}\\\\selectfont",
         "\\begin{tabularx}{\\linewidth}{@{}>{\\bfseries}p{4.0cm}X@{}}",
         rf"Curso & {latex_escape(curso)} \\",
         rf"Turma & {latex_escape(turma)} \\",
@@ -662,9 +671,53 @@ def render_activity_front_matter(doc: AcademicDocument, bib_filename: str, cfg: 
         "\\endgroup",
         "#+end_export",
         "",
-        "#+LATEX: \\clearpage",
+        "#+LATEX: \\clearpage" if not (
+            bool(atividade.get("pagina_unica", False))
+            or str(documento_cfg.get("layout") or "").strip() == "fgv_ficha_debate"
+        ) else "",
         "",
     ]
+    # MPPG_FGV_COMPACTA_QUADRO_10PT_V2
+    # Ajusta somente a variante compacta e somente a Ficha Técnica.
+    if compacto:
+        tabela = next(
+            (i for i, linha in enumerate(lines)
+             if r"\begin{tabularx}" in linha),
+            None,
+        )
+        if tabela is None:
+            raise ValueError("Tabela da Ficha Técnica não encontrada.")
+
+        # A declaração de fonte fica imediatamente antes da tabela.
+        candidatos = [
+            i for i in range(max(0, tabela - 4), tabela)
+            if r"\fontsize{" in lines[i]
+        ]
+        if len(candidatos) != 1:
+            raise ValueError(
+                "Declaração de fonte da Ficha Técnica ambígua."
+            )
+
+        i = candidatos[0]
+        lines[i] = re.sub(
+            r"\\fontsize\{[^{}]+\}\{[^{}]+\}\\selectfont",
+            r"\\fontsize{10}{10}\\selectfont",
+            lines[i],
+            count=1,
+        )
+
+        # Título do quadro na mesma fonte de 10 pt.
+        for i, linha in enumerate(lines):
+            if "fonttitle=" in linha and "toptitle=" in linha:
+                lines[i] = linha.replace(
+                    r"fonttitle=\bfseries",
+                    r"fonttitle=\bfseries\fontsize{10}{10}\selectfont",
+                    1,
+                )
+                break
+        else:
+            raise ValueError("Estilo do título da caixa não encontrado.")
+
     return "\n".join(lines).strip() + "\n\n"
 
 
@@ -1013,9 +1066,72 @@ def render_org_latex(doc: AcademicDocument, output_path: Path, bib_filename: str
     output_language = _render_output_language(cfg, output_path)
     render_cfg["__render_output_language__"] = output_language
     render_cfg["__paper_abstract_rows__"] = _paper_abstract_rows(cfg, output_path, output_language)
+    # MPPG_FGV_COMPACTA_BODY_BIB_V1: configurações exclusivamente da variante.
+    # MPPG_FGV_FICHA_DEBATE_V1 — variação institucional independente.
+    layout_id = str(_cfg_section(render_cfg, "documento").get("layout", "")).strip()
+    debate = layout_id == "fgv_ficha_debate"
+    compacto = layout_id in {"atividade_fgv_compacta", "fgv_ficha_debate"}
     org = render_front_matter(doc, bib_filename, cfg=render_cfg)
-    org += render_document_body(doc)
-    org = org.rstrip() + "\n\n#+LATEX: \\printbibliography\n\n"
+    body = render_document_body(doc)
+    if compacto:
+        # Não altera títulos ou listas do modelo canônico; apenas o espaço vertical.
+        body = re.sub(
+            r"(?m)^(\*+\s+[^\n]+)$",
+            lambda m: "#+LATEX: \\vspace{-5pt}\n" + m.group(1),
+            body,
+            count=1,
+        )
+        body = re.sub(
+            r"(?m)^(1\.\s+[^\n]+)$",
+            lambda m: "#+LATEX: \\vspace{-10pt}\n" + m.group(1),
+            body,
+            count=1,
+        )
+    if debate:
+        # A ficha para debate não pode virar um artigo com subseções ou
+        # uma lista de tópicos vazios seguida de cinco textos extensos.
+        secoes = [s for s in doc.sections if not is_ai_generated_reference_section_title(s.title)]
+        if len(secoes) != 1 or len(secoes[0].blocks) != 1:
+            raise ValueError(
+                "fgv_ficha_debate exige uma seção e um bloco de lista numerada "
+                "com os cinco itens completos; revise o document.json."
+            )
+        bloco = secoes[0].blocks[0]
+        tipo = str(getattr(bloco, "type", ""))
+        itens = getattr(bloco, "items", None)
+        if "numbered_list" not in tipo or not isinstance(itens, list) or len(itens) != 5:
+            raise ValueError(
+                "fgv_ficha_debate exige exatamente cinco itens em uma lista numerada."
+            )
+        if any(not str(item).strip() for item in itens):
+            raise ValueError("fgv_ficha_debate contém item vazio.")
+        # Somente o corpo tem espaçamento simples; preserva a Ficha Técnica.
+        body = r"#+LATEX: \setstretch{1}" + "\n" + body
+    org += body
+    if debate:
+        # A seção de referências não é exigida na ficha sintética.
+        # O .bib continua gerado e declarado no cabeçalho para auditoria.
+        org = org.rstrip() + "\n\n"
+    elif compacto:
+        # A bibliografia continua controlada pelo .bib; não reescreve referências.
+        keys = sorted(set(str(k).strip() for k in
+                          (bib_keys or list(doc.bibliography.entries_used or []))
+                          if re.fullmatch(r"[A-Za-z0-9_:\-.]+", str(k).strip())))
+        bib_lines = []
+        if keys:
+            bib_lines.append(r"#+LATEX: \nocite{" + ",".join(keys) + "}")
+        bib_lines.extend([
+            r"#+LATEX: \vspace{4pt}",
+            r"#+LATEX: \begingroup",
+            r"#+LATEX: \renewcommand*{\bibfont}{\fontsize{12}{12}\selectfont\setstretch{1}}",
+            r"#+LATEX: \setlength{\bibitemsep}{0pt}",
+            r"#+LATEX: \defbibheading{mppgcompactrefs}{\noindent\textbf{REFERÊNCIAS}\par\vspace{1pt}}",
+            r"#+LATEX: \printbibliography[heading=mppgcompactrefs]",
+            r"#+LATEX: \endgroup",
+        ])
+        org = org.rstrip() + "\n\n" + "\n".join(bib_lines) + "\n\n"
+    else:
+        org = org.rstrip() + "\n\n#+LATEX: \\printbibliography\n\n"
     org += render_after_references_figures(doc)
     org = normalize_snippet_placeholders(org)
     org = strip_org_cite_export_lines(org)

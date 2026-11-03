@@ -44,6 +44,64 @@ else:
     from prompt_manager import load_prompt_bundle
 
 
+def _is_fgv_debate(cfg: dict[str, Any]) -> bool:
+    doc = cfg.get("documento", {}) if isinstance(cfg.get("documento"), dict) else {}
+    return str(doc.get("layout") or "").strip() == "fgv_ficha_debate"
+
+
+def _debate_violations(document: AcademicDocument) -> list[str]:
+    """Contrato da ficha de página única, antes de salvar o document.json."""
+    problems: list[str] = []
+    if len(document.sections or []) != 1:
+        return ["A ficha deve conter uma única seção."]
+    blocks = document.sections[0].blocks or []
+    if len(blocks) != 1 or blocks[0].type != "numbered_list":
+        return ["A ficha exige um único bloco numbered_list."]
+    items = blocks[0].items or []
+    if len(items) != 5:
+        problems.append(f"A lista tem {len(items)} elementos; deve ter 5.")
+    if any("<citation>" in str(item).lower() for item in items):
+        problems.append("Marcador <citation> não é texto acadêmico nem item da lista.")
+    if any(len(re.findall(r"\b\w+\b", str(item), re.UNICODE)) < 16 for item in items):
+        problems.append("Um ou mais itens são insuficientes para a ficha.")
+    total = sum(len(re.findall(r"\b\w+\b", str(item), re.UNICODE)) for item in items)
+    if total > 380:
+        problems.append(f"Texto com {total} palavras; limite de 380 para página única.")
+    if total < 180:
+        problems.append(f"Texto com apenas {total} palavras; falta desenvolvimento substantivo.")
+    return problems
+
+
+def _repair_debate_with_ai(client: Any, model: str, doc: AcademicDocument, problems: list[str]) -> AcademicDocument:
+    """Uma única tentativa controlada; nunca recorta nem inventa bibliografia via regex."""
+    repair_prompt = (
+        "Corrija APENAS o conteúdo e a estrutura da ficha de debate em AcademicDocument JSON. "
+        "Preserve metadados, autores, fontes e argumentos verificáveis. "
+        "A saída deve ter exatamente uma seção, um bloco numbered_list e cinco strings completas em items: "
+        "(1) ideia central, (2) argumento, (3) evidência verificável com autor/ano/página "
+        "somente quando a página for conhecida, (4) crítica e pergunta, (5) declaração de IA. "
+        "Total de 280 a 350 palavras, fonte de futura página A4 12 pt; cada item substantivo. "
+        "Não crie Introdução, Conclusão, Bibliografia ou Referências. "
+        "NÃO use <citation> ou fragmentos de citação, objetos citation dentro de items, "
+        "nem chaves BibTeX no corpo. Mantenha menções autor-ano em texto simples, quando pertinentes. "
+        "Não atribua páginas não verificadas nem invente evidências. "
+        "Erros encontrados: " + "; ".join(problems) + "\nDocumento a corrigir:\n"
+        + json.dumps(doc.model_dump(), ensure_ascii=False)
+    )
+    response = client.responses.parse(
+        model=model,
+        input=[{"role": "user", "content": repair_prompt}],
+        text_format=AcademicDocument,
+    )
+    if response.output_parsed is None:
+        raise RuntimeError("Falha na correção automática da ficha: IA não retornou modelo estruturado.")
+    repaired = response.output_parsed
+    errors = _debate_violations(repaired)
+    if errors:
+        raise RuntimeError("Falha na correção automática da ficha: " + "; ".join(errors))
+    return repaired
+
+
 def _is_resumo_artigos_profile(cfg: dict[str, Any]) -> bool:
     projeto = cfg.get("projeto", {}) if isinstance(cfg.get("projeto"), dict) else {}
     resumo = cfg.get("resumo_artigos", {}) if isinstance(cfg.get("resumo_artigos"), dict) else {}
@@ -225,24 +283,56 @@ def build_prompt(
 
     prompt_extras = prompt_bundle.text or "Nenhuma diretiva complementar carregada."
     depth_directives = _resumo_artigos_depth_directives(cfg, len(docs))
+    if _is_fgv_debate(cfg):
+        citation_contract = (
+            "2. Esta ficha não exige seção de referências bibliográficas nem citações "
+            "estruturadas; identifique obras no próprio texto apenas quando necessário "
+            "(autor, ano e página verificável).\n"
+            "    3. Não crie objetos citation dentro de items, nem marcadores <citation>; "
+            "não quebre um item em strings separadas por referências.\n"
+            "    3.1. Não exponha chaves BibTeX no texto."
+        )
+        structure_contract = (
+            "7. Para fgv_ficha_debate, gere UMA seção com UM bloco type=numbered_list "
+            "e items contendo EXATAMENTE CINCO strings completas, com 280–350 palavras no total: "
+            "(1) ideia central, (2) argumento relevante, (3) evidência com página verificada "
+            "quando disponível, (4) crítica com pergunta de debate, (5) declaração de IA. "
+            "Não crie Introdução, Conclusão ou seção de Referências.\n"
+            "    9.1. Não imprima uma bibliografia: o .bib fica só para auditoria interna."
+        )
+    else:
+        citation_contract = (
+            "2. Use citações como objetos do tipo citation, nunca como texto cru.\n"
+            "    3. Toda citação deve usar exclusivamente chaves BibTeX da lista permitida.\n"
+            "    3.1. Nunca escreva a chave BibTeX literal no texto, em títulos, listas, tabelas "
+            "ou parágrafos. Exemplo proibido: geet2019_policy_design. Para citar, "
+            "use objeto citation com keys=[\"geet2019_policy_design\"].\n"
+            "    3.2. Nunca use citações numéricas em colchetes como [1], [2] ou [1, 2, 3]. "
+            "Para documentos FGV/ABNT/APA, a saída deve ficar em autor-data, gerada "
+            "pelo renderizador a partir de objetos citation.\n"
+            "    3.3. Se quiser citar vários textos no mesmo ponto, use um único objeto citation "
+            "com várias chaves, por exemplo keys=[\"chave1\", \"chave2\"], "
+            "e nunca texto como [1, 2]."
+        )
+        structure_contract = (
+            "7. Mantenha coerência acadêmica: pergunta, objetivo, tese/hipótese, "
+            "desenvolvimento e conclusão.\n"
+            "    9.1. Não crie seção final chamada REFERÊNCIAS, BIBLIOGRAFIA ou similar; "
+            "o renderizador insere a bibliografia automaticamente com base no .bib."
+        )
 
     return textwrap.dedent(f"""
     Você é um gerador acadêmico estruturado. Gere um AcademicDocument JSON canônico, seguindo estritamente o schema.
 
     Regras obrigatórias:
     1. Não gere ORG, LaTeX, DOCX, Markdown ou PDF. Gere apenas o objeto estruturado AcademicDocument.
-    2. Use citações como objetos do tipo citation, nunca como texto cru.
-    3. Toda citação deve usar exclusivamente chaves BibTeX da lista permitida.
-    3.1. Nunca escreva a chave BibTeX literal no texto, em títulos, listas, tabelas ou parágrafos. Exemplo proibido: geet2019_policy_design. Para citar, use objeto citation com keys=["geet2019_policy_design"].
-    3.2. Nunca use citações numéricas em colchetes como [1], [2] ou [1, 2, 3]. Para documentos FGV/ABNT/APA, a saída deve ficar em autor-data, gerada pelo renderizador a partir de objetos citation.
-    3.3. Se quiser citar vários textos no mesmo ponto, use um único objeto citation com várias chaves, por exemplo keys=["chave1", "chave2"], e nunca texto como [1, 2].
+    {citation_contract}
     4. Não mencione pipeline, cache, OCR, fulltext_cache, metadados incompletos, metadados inferidos ou limitações técnicas de extração.
     5. Se houver mapa mental, não o crie como seção textual comum; ele será renderizado por outro módulo.
     6. O conteúdo deve seguir as orientações e o tipo do documento.
-    7. Mantenha coerência acadêmica: pergunta, objetivo, tese/hipótese, desenvolvimento e conclusão.
+    {structure_contract}
     8. Para paper, produza estrutura acadêmica enxuta; para atividade, responda ao roteiro e sintetize/comparare os textos conforme orientação.
     9. Não invente referência fora do .bib.
-    9.1. Não crie seção final chamada REFERÊNCIAS, BIBLIOGRAFIA ou similar; o renderizador insere a bibliografia automaticamente com base no .bib.
     10. Inclua metadata conforme os dados fornecidos.
     10.1. Se tema, recorte, objetivo ou pergunta orientadora estiverem vazios no TOML, mas estiverem presentes nas orientações carregadas, infira-os fielmente dessas orientações; não invente um novo enunciado.
     10.2. Se pesquisa.gerar_palavras_chave_ia=true e pesquisa.palavras_chave estiver vazio, infira de 4 a 6 palavras-chave acadêmicas a partir do tema, da pergunta orientadora, do enunciado, das orientações e do corpus local. Use-as no campo de palavras-chave do documento quando esse campo for aplicável, sem criar uma seção artificial apenas para listá-las.
@@ -272,6 +362,8 @@ def build_prompt(
 
     Documentos-base:
     {shorten_text(json.dumps(doc_summaries, ensure_ascii=False, indent=2), total_corpus_chars)}
+
+    {"CONTRATO FINAL FGV_FICHA_DEBATE (prevalece sobre instruções genéricas): exatamente cinco strings completas numa lista numbered_list, total entre 280 e 350 palavras, sem bibliografia impressa, sem conclusão separada, sem <citation>; autor e ano são menções informativas, não objetos citation." if _is_fgv_debate(cfg) else ""}
     """).strip()
 
 
@@ -764,4 +856,21 @@ def build_document_model(
     doc.diagnostics.prompts_json = json.dumps({"document": prompt_bundle.report()}, ensure_ascii=False)
     if _is_fichamento_profile(cfg):
         _validate_fichamento_document_contract(doc)
+    if _is_fgv_debate(cfg):
+        issues = _debate_violations(doc)
+        if issues:
+            if progress:
+                progress("Corrigindo estrutura/compactação da ficha de debate com IA")
+            doc = _repair_debate_with_ai(client, model, doc, issues)
+            # TOML é a fonte de verdade dos metadados, também no retry.
+            for key, value in meta_cfg.items():
+                if value or not getattr(doc.metadata, key, None):
+                    setattr(doc.metadata, key, value)
+            doc.bibliography.bib_path = bib_path.name
+            doc.bibliography.entries_used = sorted(set(doc.bibliography.entries_used or []))
+            doc.diagnostics.prompts_json = json.dumps({
+                "document": prompt_bundle.report(),
+                "debate_repair": True,
+                "debate_initial_violations": issues,
+            }, ensure_ascii=False)
     return doc

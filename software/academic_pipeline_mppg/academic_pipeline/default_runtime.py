@@ -878,6 +878,11 @@ def _ap003f_pipeline_core() -> int:
             raise FileNotFoundError(f"document.json não encontrado para --somente-renderizar: {document_json_path}")
         stage("Carregando document.json existente")
         document = load_existing_document_json(document_json_path)
+        if str(doc_cfg.get("layout") or "").strip() == "fgv_ficha_debate":
+            from app_bundle.scripts.pipeline.document_builder import _debate_violations
+            debate_errors = _debate_violations(document)
+            if debate_errors:
+                raise RuntimeError("Contrato da ficha de debate inválido: " + "; ".join(debate_errors))
         stage("Resolvendo bibliografia para renderização")
         bib_path, bib_keys = resolve_bib_for_existing_document(document, document_json_path, out_dir, prefix)
         stage("Saneando document_model existente")
@@ -1006,6 +1011,11 @@ def _ap003f_pipeline_core() -> int:
         if raw_key_repairs:
             warnings.append("Chaves BibTeX cruas convertidas em citações LaTeX no document_model: " + ", ".join(raw_key_repairs[:20]))
         stage("Validando document_model")
+        if str(doc_cfg.get("layout") or "").strip() == "fgv_ficha_debate":
+            from app_bundle.scripts.pipeline.document_builder import _debate_violations
+            debate_errors = _debate_violations(document)
+            if debate_errors:
+                raise RuntimeError("Contrato da ficha de debate inválido: " + "; ".join(debate_errors))
         raise_if_errors(validate_document_model(document, bib_keys), "Validação do document_model falhou")
         if paper_abstracts_enabled(cfg):
             stage("Gerando resumo e palavras-chave do paper")
