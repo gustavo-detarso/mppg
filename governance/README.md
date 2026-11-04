@@ -6,9 +6,9 @@ This directory is the versionable normative layer for Software MPPG / Academic P
 
 `MPPG_PROMPT_MASTER_CANONICO.md`
 
-SHA-256 at bootstrap:
+SHA-256 of the current authority (v4; v3 was the historical bootstrap):
 
-`286e5ec9c27e8c9c895dbc956b861477bfae63277f9fa97033b1667c2ce50f79`
+`88f90af60b231300a68e1d4efa2f35bf961cf7b094c00382a6af612472d6bd4d`
 
 The Prompt Master is the first normative authority for every front.
 
@@ -19,7 +19,9 @@ The Prompt Master is the first normative authority for every front.
 - `schemas/` — schemas for the future orchestrator's ledgers, approvals and AI adjudications.
 - `contracts/` — operational architecture and gate contracts.
 - `templates/` — initial state templates.
-- `MANIFEST.sha256` — byte-level integrity of this governance package.
+- `MANIFEST.sha256` — byte-level integrity of this governance package, including `bplus/`.
+- `bplus/` — researcher-defined pillars, scientific approval contract, multi-search design and provenance.
+- `../dissertacao/01_projeto/protocolo_revisao/` — scientific protocol (separate scientific authority, not silently amended).
 
 ## External operational state
 

@@ -1,10 +1,10 @@
 # SOFTWARE MPPG / ACADEMIC PIPELINE
-## PROMPT MASTER CANÔNICO DE GOVERNANÇA, MANUTENÇÃO, EVOLUÇÃO, AUTORRECUPERAÇÃO E MATURIDADE — V3
+## PROMPT MASTER CANÔNICO DE GOVERNANÇA, MANUTENÇÃO, EVOLUÇÃO, AUTORRECUPERAÇÃO E MATURIDADE — V4
 
 **Projeto:** Software MPPG / Academic Pipeline  
-**Versão normativa:** 3.0  
+**Versão normativa:** 4.0  
 **Status estrutural histórico:** refatoração/canonicalização estrutural encerrada em 100%  
-**Data de consolidação desta autoridade:** 26 de agosto de 2026  
+**Data de consolidação desta autoridade:** 04 de novembro de 2026  
 **Repositório canônico:** `/home/gustavodetarso/Documentos/mppg`  
 **Branch canônica:** `master`  
 **Upstream canônico:** `origin/master`  
@@ -12,12 +12,21 @@
 **HEAD operacional corrente:** resolver read-only de `origin/master` no início de cada frente; não hardcode neste Prompt Master  
 **HEAD operacional vivo conhecido na consolidação v3:** `fb128bf78f4227e37a80d96bfc5fac74de0b2b91` — resolver novamente read-only em toda nova frente; este valor é provenance, não baseline permanente  
 **Raiz canônica do software:** `/home/gustavodetarso/Documentos/mppg/software/academic_pipeline_mppg/`  
-**SHA-256 da autoridade imediatamente anterior (v2):** `3f3997c771c0b579089598787b9cedd85ba6749a1dab1c3724e212f50052896d`  
+**SHA-256 da autoridade imediatamente anterior (v3):** `286e5ec9c27e8c9c895dbc956b861477bfae63277f9fa97033b1667c2ce50f79`  
+**SHA-256 da autoridade histórica (v2):** `3f3997c771c0b579089598787b9cedd85ba6749a1dab1c3724e212f50052896d`  
 **SHA-256 da autoridade histórica v1:** `305963293c91636fd83cca9c5fb95eb7e65178d69324ae85a8e29f2f773deec5`
 
 ---
 
 ## HISTÓRICO DE REVISÃO
+
+### v4.0 — 04/11/2026
+
+Incorporação normativa do Modelo B+ e da anuência obrigatória do pesquisador para todas as decisões científicas assistidas por IA. Mapa verificável de normativos do software, documentos B+, protocolos científicos, manual técnico, integridade e estado de implantação; preservação de fases concluídas e da triagem em resgate. O texto da v3 permanece preservado, com seus controles de escrita, aprovação, Git e proveniência; as seções 79–83 têm caráter aditivo e prospectivo.
+
+**Autoridade anterior (v3), SHA-256:** `286e5ec9c27e8c9c895dbc956b861477bfae63277f9fa97033b1667c2ce50f79`.
+
+---
 
 ### v3.0 — 26/08/2026
 
@@ -3407,4 +3416,119 @@ NO_REPUSH_OR_RESET_TO_FIX_AUDITOR
 Objetivo operacional:
 
 > **mínima intervenção humana para falhas tecnicamente recuperáveis, máxima evidência, zero redução de governança e foco crescente no valor acadêmico real do produto.**
+
+
+---
+
+# 79. EVOLUÇÃO NORMATIVA V4 — MODELO B+ PARA PESQUISA CIENTÍFICA
+
+## 79.1. Âmbito, aprovação conceitual e limites
+
+O **Modelo B+ — Projeto Científico Integrador com Pilares Publicáveis** é a arquitetura-alvo aprovada pelo pesquisador para a evolução do MPPG. Um projeto científico poderá conter pilares temáticos definidos pelo pesquisador, revisões autônomas justificadas, múltiplas campanhas de busca, acervo bibliográfico compartilhado e produtos científicos distintos, incluindo dissertações e artigos.
+
+A aprovação dessa arquitetura **não** significa: aprovação automática dos resultados de um artigo, inclusão/exclusão de estudos, mudança retroativa do PCC, criação de revisões autônomas fictícias, homologação do software ainda não integrado, aceitação do produto ou autorização transmutável de staging/commit/publicação. O B+ é uma **nova frente funcional**, não reabertura automática de marcos históricos encerrados.
+
+Documentos normativos complementares incorporados por referência, cuja versão inicial está em `governance/bplus/`:
+
+- `ADITIVO_ARQUITETURA.md` — invariantes científicos e entregáveis da nova arquitetura;
+- `CONTRATO_ANUENCIA.md` — autoridade humana sobre cada decisão científica;
+- `ESPECIFICACAO_TECNICA.md` — entidades, relações e invariantes do projeto/revisão/campanha;
+- `NOTA_RECONCILIACAO_CIENTIFICA.md` — divergência pendente entre as formulações científicas;
+- `PLANO_GATES.md` — implantação prospectiva, migração e gates;
+- `RELATORIO_CONFRONTO.md`, `registro_fontes.json` e `front_authority.json` — proveniência e estado do trabalho;
+- `historico/` — peças anteriores exclusivamente históricas, sem autoridade substitutiva.
+
+Quando uma redação de `governance/bplus/` declarar sua situação original como *proposta* ou *candidato*, leia-a como fotografia histórica da entrega B+ 003. Os princípios explicitamente incorporados **nesta seção 79** são normativos; especificações funcionais ainda não implementadas permanecem requisitos prospectivos. Conflitos devem ser adjudicados em favor deste PM e de suas autorizações, nunca ocultados.
+
+## 79.2. Identidades e limites metodológicos
+
+São entidades distintas: **projeto**, **pilar**, **revisão**, **campanha de busca**, **ocorrência bibliográfica**, **publicação**, **estudo** e **produto científico**. Um pilar pode ser analítico, revisão autônoma ou síntese. Sua simples criação não constitui protocolo, busca, revisão de escopo ou artigo científico.
+
+O pesquisador define e homologa a taxonomia dos pilares, seu objetivo, escopo e modificações. Uma publicação pode pertencer a mais de um pilar, sem se tornar duplicata. Uma mesma publicação pode ser recuperada em várias campanhas, e um estudo pode ter várias publicações. A relação entre registros, relatórios e estudos deve ser evidenciada antes de somar contagens.
+
+Revisão cientificamente autônoma exige questão, critérios de elegibilidade/PCC, protocolo versionado, estratégia de busca e seleção próprios quando metodologicamente cabíveis. Campanha isolada pode gerar relatório de busca/seleção; **PRISMA-ScR é relatado para a revisão efetivamente realizada**. Não produzir PRISMA-ScR independente para um pilar somente porque recebeu nome nem somar fluxos individuais sem remover duplicatas e distinguir suas unidades de contagem.
+
+Os produtos científicos derivados devem ter pergunta e contribuição substancial próprias, transparência sobre sobreposição dos estudos e descrição fiel dos métodos realmente executados; vedada reconstrução retroativa fictícia de buscas e decisões para simular revisões independentes.
+
+## 79.3. Anuência humana obrigatória, contextual e auditável
+
+Toda conclusão científica elaborada pela IA é **proposta não vinculante** até anuência explícita do pesquisador. Aplica-se a: classificações de P/C/C; inclusão/exclusão/indeterminação; avaliação de texto integral; atribuição a pilares; edição de perguntas e protocolos científicos; identificação/merge ambíguo de duplicatas; avaliação de transferibilidade entre revisões; extração interpretativa; síntese e conclusões científicas.
+
+As ações humanas distintas são **aprovar**, **editar** e **rejeitar**, com consequência restrita ao objeto, à evidência, à revisão e à versão do protocolo exibidos. O pesquisador poderá deixar pendente e sair explicitamente. Rejeitar uma sugestão de IA não equivale a excluir o estudo. Silêncio, Enter vazio, aceitação implícita, execução em lote e feedback histórico **não** significam anuência.
+
+Preservar evento append-only com identificador do objeto, revisão, campanha quando aplicável, versão/hash do protocolo e da evidência, hash da proposta, identidade/autenticação real quando disponível, ação e dados humanos resultantes, fonte efetivamente consultada, justificativa aplicável, timestamp e vínculo à versão anterior. A versão legada com confirmação textual `SIM` não oferece autenticação forte; não reclassificá-la como decisão autenticada sem prova. A aprovação de um estudo em uma revisão não autoriza automaticamente incluí-lo em outra.
+
+A IA poderá automatizar tarefas **técnicas determinísticas** segundo os gates do PM, mas nunca promover por conta própria propostas científicas a decisões humanas. Feedback humano contextual não implica treinamento, melhora comprovada de qualidade ou delegação de autoridade; envio de exemplos à API requer consentimento e proteção de dados. As métricas de concordância não substituem avaliação científica independente.
+
+## 79.4. Migração segura do primeiro corpus F3.1
+
+A triagem inicial opera em ambiente de resgate separado, documentado como **piloto de 200 registros, com 156 resumos SHA-256 íntegros e 44 registros que requerem tratamento documental específico**. Esses números são fotografia de escopo conhecido, não contagem normativa imutável da pesquisa definitiva. A navegação, a adjudicação humana e o histórico JSONL são preservados. A versão v36.14 da triagem, a v36.13 de métricas e as correções anteriores não são declaradas integradas ao runtime principal por mera existência de ZIPs.
+
+A migração futura exige: auditoria somente de leitura, correspondência de chaves, verificação de hashes/evidências, testes de idempotência, equivalência de decisões vigentes, identificação de duplicatas ambíguas, contagem por campanha, prova de ausência de sobregravação e autorização específica de escrita. Proibido reexecutar ou recalcular decisões humanas, atribuir retrospectivamente novas buscas/PCCs ou promover propostas da IA.
+
+A classificação temática pode ocorrer após a triagem ou em módulo isolado; cada associação sugerida precisa de ratificação humana. Nenhum artigo excluído é reclassificado como incluído pela simples atribuição a um pilar.
+
+## 79.5. Planejamento e produto
+
+Os entregáveis B+ devem ser especificados e aceitos como **frente própria do software**: (a) projetos/pilares, (b) revisões/protocolos, (c) campanhas/proveniência, (d) acervo de ocorrências/publicações/estudos, (e) anuência autenticada, (f) classificação temática, (g) relatórios metodológicos por revisão, (h) síntese e produtos, (i) migração auditável. Os itens não são automaticamente novas etapas formais da dissertação.
+
+A F3.1 permanece operacionalmente isolada enquanto em andamento; F3.6 concentra a futura consolidação na pesquisa atual conforme autoridade científica vigente. Nenhuma alteração arquitetural reabre F3.2–F3.5 por inferência. Para qualquer mudança perceptível, observar obrigatoriamente §§ 5–6, 6A–6H, 31, 40–43, 49–50, 59–63 e 71 deste PM; aprovação do desenho não supre a homologação do produto, a autenticação nem as autorizações Git.
+
+---
+
+# 80. ÍNDICE NORMATIVO E MAPA DE AUTORIDADES VERIFICADAS
+
+Os caminhos a seguir são **relativos à raiz do repositório `mppg/`**, salvo indicação expressa. Este mapa aponta onde consultar e seguir as orientações; não transforma um documento local/histórico em autoridade superior. Verificar periodicamente existência, versão, hash e consumo vivo de cada referência. Novos normativos devem ser inventariados e classificados por escopo antes de sua incorporação.
+
+| Escopo / papel | Referência canônica ou complementar | Aplicação e precedência |
+|---|---|---|
+| Norma central do software | `governance/MPPG_PROMPT_MASTER_CANONICO.md` | **Este PM**, prioridade superior sobre contratos operacionais derivados. |
+| Integridade do PM | `governance/MPPG_PROMPT_MASTER_CANONICO.md.sha256` | SHA-256 da autoridade corrente; verificar antes dos fluxos. |
+| Integridade da camada | `governance/MANIFEST.sha256` | Lista de arquivos e hashes da camada `governance/`, incluindo B+ quando incorporado. |
+| Introdução da camada | `governance/README.md` | Guia de navegação, não substitui o PM. |
+| Política estruturada | `governance/policy/MPPG_POLICY_COMPILED.json` | Derivada; deve apontar para o SHA corrente e não pode alterar o PM. |
+| Autorizações não transitivas | `governance/contracts/AUTHORIZATION_GATES.md` | Materialização, aceite do usuário, staging, commit, publicação e runtime com gates próprios. |
+| Aceitação do produto | `governance/contracts/USER_ACCEPTANCE_DERIVATION.md` | Aceite humano é distinto de teste e publicação. |
+| Integridade byte a byte | `governance/contracts/BYTE_EXACT_NORMATIVE_ARTIFACTS.md` | Exceção Git estreita para a norma protegida. |
+| Arquitetura do orquestrador | `governance/contracts/ORCHESTRATOR_ARCHITECTURE.md` | Controle determinístico e automação com limites. |
+| IA e autorremediação | `governance/contracts/AI_AUTOREMEDIATION_POLICY.md` | Propostas e reparos em shadow; mutação real exige autorização. |
+| Blockers e evidências | `governance/contracts/BLOCKER_AND_AI_POLICY.md`; `governance/contracts/STATE_AND_EVIDENCE_LAYOUT.md` | Domínios de bloqueio, estado e proveniência. |
+| Schemas/validação | `governance/schemas/`; `governance/templates/`; `governance/validators/` | Contratos executáveis derivados, nunca decisão humana científica. |
+| Orquestrador | `governance/orchestrator/`; `governance/runtime_paths.json` | Fonte do controlador, recuperação e localização de cópias operacionais. |
+| Diretiva B+ | `governance/bplus/ADITIVO_ARQUITETURA.md`; `governance/bplus/CONTRATO_ANUENCIA.md` | Aplicar conforme §79, respeitando a autoridade humana. |
+| Projeto/revisão/campanhas | `governance/bplus/ESPECIFICACAO_TECNICA.md`; `governance/bplus/PLANO_GATES.md` | Contratos prospectivos da plataforma; não alegar implementação integral. |
+| Reconciliação e histórico B+ | `governance/bplus/NOTA_RECONCILIACAO_CIENTIFICA.md`; `governance/bplus/RELATORIO_CONFRONTO.md`; `governance/bplus/registro_fontes.json`; `governance/bplus/front_authority.json`; `governance/bplus/historico/` | Pendências, fontes e histórico; não suplantam o PM. |
+| Protocolo científico da dissertação | `dissertacao/01_projeto/protocolo_revisao/protocolo_revisao_escopo_governanca_riscos_pmf.org` | Critérios científicos *preliminares* no snapshot consultado; não substituir sem decisão do pesquisador. |
+| Minuta acadêmica ativa | `dissertacao/01_projeto/minuta_ativa/conteudo.org`; `dissertacao/01_projeto/minuta_ativa/minuta.toml` | Conteúdo acadêmico/configuração, com alterações locais protegidas. |
+| Manual Técnico do software | `software/academic_pipeline_mppg/docs/MPPG_MANUAL_TECNICO_ACADEMIC_PIPELINE.md` | Descrição funcional/operacional; atualizar apenas quando a implementação correspondente existir. |
+
+**Normativos de áreas externas:** protocolos específicos de disciplinas, produtos e aplicações (por exemplo `disciplinas/**/PROMPT_MASTER*`, `software/estudio_mppg/protocolos/`) não passam a ser normas globais do Software MPPG por coincidência nominal. Sua autoridade deve ser documentada por escopo, versão, rastreabilidade e consumo vivo, sem promover backups/untracked ou documentos de disciplina à condição de PM canônico. O caminho `software/estudio_mppg/` foi informado como não rastreado no snapshot local; requer auditoria própria antes de classificação normativa definitiva.
+
+---
+
+# 81. CONFLITOS DE AUTORIDADE, PROTOCOLO CIENTÍFICO E EVIDÊNCIA
+
+A governança do **software** não substitui o **protocolo científico** de uma pesquisa. O PM decide como desenvolver, controlar e auditar ferramentas; perguntas científicas, critérios PCC e elegibilidade dependem das autoridades e homologações da respectiva pesquisa, sempre com responsabilidade humana.
+
+Há uma divergência documental conhecida: o protocolo preliminar de outubro de 2026 e a minuta ativa descrevem pesquisa ampla sobre riscos de concessões e negativas indevidas na proteção social; a triagem em resgate utiliza uma formulação mais específica sobre fundamentação/revisão de conclusões médico-periciais no RGPS. Não presumir que uma revogou a outra, não alterar registros já ratificados e não apresentar reconciliação inferida como homologada. Proceder por comparação read-only das versões realmente vigentes (inclusive alterações locais), quadro de diferenças e decisão formal do pesquisador, com data e efeito prospectivo especificados.
+
+Antes de concluir o PRISMA-ScR ou migrar a triagem, conferir regras de intervalo temporal e estudos futuros, fontes, língua, trilhas teórica/aplicada, critérios de elegibilidade e relações entre campanhas. Alertas bibliográficos (por exemplo ano futuro) exigem conferência documental; não são autorização automática de inclusão/exclusão. Quando não houver resumo confirmado, separar fila documental de decisão humana obrigatória sem fabricar desfechos.
+
+---
+
+# 82. COMPATIBILIDADE, PROMOÇÃO E ESTADO OPERACIONAL
+
+Qualquer upgrade deste PM exige **sincronização da identidade SHA-256** em `MPPG_PROMPT_MASTER_CANONICO.md.sha256`, `MANIFEST.sha256` e **todos os consumidores vivos verificados** (contratos, política compilada, orquestrador e cópias de runtime quando expressamente autorizadas). Atualizar o PM isoladamente sem esses consumidores provoca regressão de governança. Preservar bytes históricos, hashes de proveniência e arquivos não relacionados. Nunca substituir hashes antigos em artefatos históricos que registram um estado passado.
+
+`governance/orchestrator/mppg_orchestrator.py` é fonte versionada; `~/.local/share/mppg-orchestrator/runtime/` é cópia operacional externa e protegida por gate próprio. A atualização de fonte **não autoriza nem prova** atualização da cópia implantada. O procedimento de materialização deve apontar defasagem do runtime como estado pendente, sem forçar mutação ou declarar compatibilidade de execução não verificada.
+
+A atualização do PM e sua validação técnica não autorizam `git add`, commit, push, tag, reinício ou publicação. Exigir homologação humana do documento perceptível e autorizações separadas. Registrar limites de teste: prova de conceito B+ e triagem F3.1 **não** equivalem à integração funcional B+ no Academic Pipeline. Manter nomenclatura canônica sem sufixos de versão em código operacional vivo.
+
+---
+
+# 83. REGRA DE FECHAMENTO NORMATIVO V4
+
+**B+ só é considerado operacionalmente entregue quando o módulo integrado, suas decisões sujeitas à anuência humana, a migração idempotente, a rastreabilidade científica, os relatórios e os mecanismos de segurança tiverem sido testados e aceitos no ambiente real.** Documentação, testes sintéticos ou hashes, isoladamente, não suprem a aceitação humana do produto nem o controle científico das evidências.
+
+Permanecem em vigor todas as regras de proteção e autorização da v3 que não contrariem a incorporação expressa do B+ nesta v4.0. Qualquer incompatibilidade deve ser registrada como blocker de autoridade e adjudicada antes de prosseguir.
 

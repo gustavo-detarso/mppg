@@ -1,1 +1,13 @@
 MPPG_PROMPT_MASTER_CANONICO.md -diff
+
+# MPPG B+ — adjudicação específica de quebras de linha Markdown (2026-11-04).
+# Estes 6 arquivos contêm hard-breaks Markdown intencionais (dois espaços finais).
+# Preservar bytes, SHA-256 e cópias históricas homologadas; NÃO usar -diff.
+# Apenas blank-at-eol é excepcionado nestes caminhos EXATOS.
+# blank-at-eof, space-before-tab e verificações dos demais arquivos continuam ativos.
+bplus/ADITIVO_ARQUITETURA.md whitespace=-blank-at-eol
+bplus/README.md whitespace=-blank-at-eol
+bplus/RELATORIO_CONFRONTO.md whitespace=-blank-at-eol
+bplus/historico/confronto/ADITIVO_BPLUS_COMPATIVEL_PROPOSTA.md whitespace=-blank-at-eol
+bplus/historico/confronto/RELATORIO_CONFRONTO.md whitespace=-blank-at-eol
+bplus/historico/fundacao/ADITIVO_PM_BPLUS_PROPOSTA.md whitespace=-blank-at-eol

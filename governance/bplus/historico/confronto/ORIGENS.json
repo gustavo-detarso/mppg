@@ -1,0 +1,12 @@
+{
+  "snapshot_commit": "bb0999185b4f8155db7ff02acce5f68f0ef4e7a8",
+  "repo": "gustavo-detarso/mppg",
+  "source": "GitHub fetch_file read-only",
+  "files": [
+    {"path":"governance/MPPG_PROMPT_MASTER_CANONICO.md", "blob_sha":"cc5cb8c9cec86038a71945a8a563895e0be828f1", "kind":"software_governance"},
+    {"path":"dissertacao/01_projeto/protocolo_revisao/protocolo_revisao_escopo_governanca_riscos_pmf.org", "blob_sha":"829df4cf25e40c3e8cab7e10821bdb1442db079c", "kind":"preliminary_research_protocol"},
+    {"path":"dissertacao/01_projeto/minuta_ativa/conteudo.org", "blob_sha":"716e35ab1669c8d254a8ca497ecc1007cde39632", "kind":"dissertation_draft"}
+  ],
+  "local_repo_modified": false,
+  "pm_integrated": false
+}

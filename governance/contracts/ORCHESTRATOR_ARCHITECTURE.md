@@ -8,7 +8,7 @@ The normative authority is:
 
 Expected SHA-256 at bootstrap:
 
-`286e5ec9c27e8c9c895dbc956b861477bfae63277f9fa97033b1667c2ce50f79`
+`88f90af60b231300a68e1d4efa2f35bf961cf7b094c00382a6af612472d6bd4d`
 
 `policy/MPPG_POLICY_COMPILED.json` is derivative and never overrides the Prompt Master.
 

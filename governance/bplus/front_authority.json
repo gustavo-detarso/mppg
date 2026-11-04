@@ -1,0 +1,74 @@
+{
+  "schema": "mppg.front.authority.v1",
+  "front": "bplus-governance-consolidation",
+  "front_class": "documentation",
+  "front_baseline_head": "bb0999185b4f8155db7ff02acce5f68f0ef4e7a8",
+  "baseline_evidence": "user git rev-parse HEAD and origin/master; PM SHA256 check: SUCESSO",
+  "canonical_software_authority": "governance/MPPG_PROMPT_MASTER_CANONICO.md",
+  "scope": "Add-only governance/bplus/ documentation and archived predecessors. No existing files modified.",
+  "user_directive": "Integrar todos os documentos de governança do Modelo B+; sem autorizações implícitas de staging/commit/push.",
+  "technical_contract": "ESPECIFICACAO_TECNICA.md",
+  "product_acceptance_contract": {
+    "required": true,
+    "representative_artifact": "governance/bplus/README.md and integrated addendum",
+    "machine_acceptance": "PENDING_IN_USER_ENV",
+    "user_acceptance": "PENDING"
+  },
+  "closure_applicability_matrix": [
+    {
+      "gate": "package integrity",
+      "applicable": true
+    },
+    {
+      "gate": "read-only git identity",
+      "applicable": true
+    },
+    {
+      "gate": "no overwrite of existing files",
+      "applicable": true
+    },
+    {
+      "gate": "human acceptance of documentation",
+      "applicable": true
+    },
+    {
+      "gate": "runtime regression",
+      "applicable": false,
+      "reason": "documentation-only add in new namespace"
+    },
+    {
+      "gate": "scientific protocol authority reconciliation",
+      "applicable": false,
+      "reason": "separate scientific adjudication; flagged pending"
+    },
+    {
+      "gate": "repository staging/commit/push",
+      "applicable": false,
+      "reason": "not authorized in this materialization"
+    }
+  ],
+  "artifact_role_map": {
+    "governance/bplus/*": "documentation_current_proposed",
+    "governance/bplus/historico/*": "documentation_historical",
+    "governance/MPPG_PROMPT_MASTER_CANONICO.md": "normative_current_untouched",
+    "dissertacao/01_projeto/protocolo_revisao/*": "scientific_authority_untouched"
+  },
+  "test_universe_contract": {
+    "package_hashes": true,
+    "installer_synthetic_unit_tests": true,
+    "existing_runtime_tests": false
+  },
+  "gates": {
+    "read_only_inception": "PASS",
+    "documentation_bundle": "PREPARED",
+    "materialization_in_user_repo": "NOT_YET_PERFORMED",
+    "machine_product_acceptance": "PENDING_IN_USER_ENV",
+    "user_product_acceptance": "PENDING",
+    "staging": "NOT_AUTHORIZED",
+    "commit": "NOT_AUTHORIZED",
+    "publication": "NOT_AUTHORIZED",
+    "front_closed": false
+  },
+  "original_pcc_unchanged": true,
+  "date": "2026-11-04"
+}

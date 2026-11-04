@@ -4,7 +4,7 @@
   "normative": false,
   "derived_from": {
     "path": "governance/MPPG_PROMPT_MASTER_CANONICO.md",
-    "sha256": "286e5ec9c27e8c9c895dbc956b861477bfae63277f9fa97033b1667c2ce50f79",
+    "sha256": "88f90af60b231300a68e1d4efa2f35bf961cf7b094c00382a6af612472d6bd4d",
     "rule": "The Prompt Master is authoritative. This JSON is only a machine-readable derivative and must never override it."
   },
   "repository": {
@@ -311,5 +311,16 @@
     ],
     "unknown_value_policy": "block_fail_closed",
     "governance_front_recommendation": "mixed"
+  },
+  "scientific_bplus": {
+    "status": "NORMATIVE_DESIGN_ONLY_RUNTIME_PENDING",
+    "normative_authority": "governance/MPPG_PROMPT_MASTER_CANONICO.md#79",
+    "complementary_contracts": ["governance/bplus/ADITIVO_ARQUITETURA.md", "governance/bplus/CONTRATO_ANUENCIA.md", "governance/bplus/ESPECIFICACAO_TECNICA.md"],
+    "researcher_approval_required_for_all_ai_scientific_decisions": true,
+    "proposal_is_not_human_decision": true,
+    "automatic_cross_review_approval": false,
+    "legacy_triage_rewrite_allowed": false,
+    "independent_review_requires_independent_protocol": true,
+    "user_acceptance_is_not_git_authorization": true
   }
 }

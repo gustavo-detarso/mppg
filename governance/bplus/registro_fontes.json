@@ -1,0 +1,78 @@
+{
+  "schema": "mppg.bplus.governance.provenance.v1",
+  "created_on": "2026-11-04",
+  "github_repository": "gustavo-detarso/mppg",
+  "snapshot_commit": "bb0999185b4f8155db7ff02acce5f68f0ef4e7a8",
+  "sources": [
+    {
+      "path": "governance/MPPG_PROMPT_MASTER_CANONICO.md",
+      "git_blob_sha": "cc5cb8c9cec86038a71945a8a563895e0be828f1",
+      "type": "software_policy",
+      "local_sha256_sidecar": "286e5ec9c27e8c9c895dbc956b861477bfae63277f9fa97033b1667c2ce50f79"
+    },
+    {
+      "path": "dissertacao/01_projeto/protocolo_revisao/protocolo_revisao_escopo_governanca_riscos_pmf.org",
+      "git_blob_sha": "829df4cf25e40c3e8cab7e10821bdb1442db079c",
+      "type": "preliminary_scientific_protocol"
+    },
+    {
+      "path": "dissertacao/01_projeto/minuta_ativa/conteudo.org",
+      "git_blob_sha": "716e35ab1669c8d254a8ca497ecc1007cde39632",
+      "type": "dissertation_draft",
+      "warning": "LOCAL_FILE_MODIFIED_SINCE_COMMIT"
+    }
+  ],
+  "historical_documents": [
+    {
+      "original_name": "ADITIVO_PM_BPLUS_PROPOSTA.md",
+      "source_bundle": "MPPG_BPLUS_FUNDACAO_001.zip",
+      "archived_path": "historico/fundacao/ADITIVO_PM_BPLUS_PROPOSTA.md",
+      "sha256": "f1d358a25872a76b3874f3012137d12d3956c00bb535d927ec23f6405434f398"
+    },
+    {
+      "original_name": "CONTRATO_ANUENCIA.md",
+      "source_bundle": "MPPG_BPLUS_FUNDACAO_001.zip",
+      "archived_path": "historico/fundacao/CONTRATO_ANUENCIA.md",
+      "sha256": "b65056b207e45c7ad42c020ac459f08b27b58b35409c95fe7d8dc6e7e9dcb947"
+    },
+    {
+      "original_name": "ESPECIFICACAO_TECNICA_BPLUS.md",
+      "source_bundle": "MPPG_BPLUS_FUNDACAO_001.zip",
+      "archived_path": "historico/fundacao/ESPECIFICACAO_TECNICA_BPLUS.md",
+      "sha256": "02cca6993015758b1c49362f31454caad8b152ab7b856a4032fa40a6bc8240ca"
+    },
+    {
+      "original_name": "README.md",
+      "source_bundle": "MPPG_BPLUS_FUNDACAO_001.zip",
+      "archived_path": "historico/fundacao/README.md",
+      "sha256": "0594b0ad62ba6493089176db026ab1eec24d89d3cd35eb1c4434ea5274ea8ddd"
+    },
+    {
+      "original_name": "ADITIVO_BPLUS_COMPATIVEL_PROPOSTA.md",
+      "source_bundle": "MPPG_BPLUS_CONFRONTO_CANONICO_002.zip",
+      "archived_path": "historico/confronto/ADITIVO_BPLUS_COMPATIVEL_PROPOSTA.md",
+      "sha256": "40147755a788ba9e188fa11603d494df80bf337786a9c523aefa90597e3effe7"
+    },
+    {
+      "original_name": "ORIGENS.json",
+      "source_bundle": "MPPG_BPLUS_CONFRONTO_CANONICO_002.zip",
+      "archived_path": "historico/confronto/ORIGENS.json",
+      "sha256": "67ad29f2da52f28da19b7397f500fdaed7ad6f0e12f3944ce2040ad2649fc6ff"
+    },
+    {
+      "original_name": "PROXIMOS_GATES.md",
+      "source_bundle": "MPPG_BPLUS_CONFRONTO_CANONICO_002.zip",
+      "archived_path": "historico/confronto/PROXIMOS_GATES.md",
+      "sha256": "b85c27eaec8952b9b4beebed9553cbe4c02969162ebf906693ddc7142d294083"
+    },
+    {
+      "original_name": "RELATORIO_CONFRONTO.md",
+      "source_bundle": "MPPG_BPLUS_CONFRONTO_CANONICO_002.zip",
+      "archived_path": "historico/confronto/RELATORIO_CONFRONTO.md",
+      "sha256": "8525cdb29988379845aa6b5d44cf371866e6f8750141d6f5c00a1327491a8581"
+    }
+  ],
+  "normative_relationship": "canonical_software_prompt_master_unmodified;scientific_protocol_not_modified",
+  "scientific_reconciliation": "PENDENTE",
+  "local_dirty_worktree": "YES; other files must not be touched"
+}
