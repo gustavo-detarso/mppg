@@ -194,7 +194,7 @@ def _request_once(ep, headers, deadline, max_bytes):
         if expected is not None and expected > max_bytes:
             raise NetworkPolicyError('Resposta supera o limite de transferência.')
         data = bytearray()
-        while True:
+        while not response.isclosed():
             remaining = _remaining(deadline)
             if transport_socket is not None:
                 transport_socket.settimeout(remaining)
