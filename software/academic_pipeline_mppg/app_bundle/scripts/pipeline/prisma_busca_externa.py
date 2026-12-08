@@ -28,7 +28,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 try:  # A dependência já é usada pelo pipeline principal.
     from dotenv import load_dotenv
@@ -369,6 +369,18 @@ class ProviderUnavailableError(RuntimeError):
         self.provider = provider
 
 
+class BibliographicRequestError(RuntimeError):
+    """Falha classificável sem detalhes recebidos da fronteira remota."""
+
+    def __init__(self, category: str, message: str):
+        super().__init__(message)
+        self.category = category
+
+
+class BibliographicPolicyError(BibliographicRequestError, safe_http.NetworkPolicyError):
+    """Recusa sanitizada que preserva o tipo público de política."""
+
+
 def _request_text(
     url: str,
     *,
@@ -421,22 +433,25 @@ def _request_text(
                 except Exception:
                     pass
                 if retry_after is not None and retry_after > retry_cap:
-                    raise RuntimeError(f"HTTP {exc.code}: Retry-After supera limite configurado; retentativa cancelada.") from exc
+                    raise BibliographicRequestError("http", f"HTTP {exc.code}: Retry-After supera limite configurado; retentativa cancelada.") from None
                 wait_before_retry(f"HTTP {exc.code} recebido", attempt, retry_after)
                 continue
             detail = "Bunny Shield" if exc.reason == "Bunny Shield" else "falha bibliográfica"
             exc.close()
-            raise RuntimeError(f"HTTP {exc.code}: {detail}") from exc
+            raise BibliographicRequestError("http", f"HTTP {exc.code}: {detail}") from None
         except URLError as exc:
             if attempt < retries:
-                wait_before_retry(f"Falha de rede: {exc.reason}", attempt)
+                wait_before_retry("Falha de rede ou protocolo", attempt)
                 continue
-            raise RuntimeError(f"Falha de rede: {exc.reason}") from exc
+            raise BibliographicRequestError("network", "Falha de rede ou protocolo bibliográfico.") from None
         except TimeoutError as exc:
             if attempt < retries:
                 wait_before_retry("Tempo esgotado na consulta bibliográfica", attempt)
                 continue
-            raise RuntimeError("Tempo esgotado na consulta bibliográfica.") from exc
+            raise BibliographicRequestError("network", "Tempo esgotado na consulta bibliográfica.") from None
+
+        except safe_http.NetworkPolicyError:
+            raise BibliographicPolicyError("policy", "Consulta recusada pela política de segurança bibliográfica.") from None
 
     raise RuntimeError("A consulta bibliográfica terminou sem resposta ou exceção.")
 
@@ -467,7 +482,7 @@ def _request_json(
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        raise RuntimeError("A fonte não retornou JSON válido.") from exc
+        raise BibliographicRequestError("invalid_json", "A fonte não retornou JSON válido.") from None
 
 def _record(source: str, source_id: Any, *, title: Any = "", authors: Any = "", year: Any = "", venue: Any = "", doi: Any = "", url: Any = "", abstract: Any = "", pdf: Any = "", citations: Any = None, kind: Any = "") -> dict[str, Any]:
     return {
@@ -1131,10 +1146,11 @@ def _scielo(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], d
         raw = _request_text(url, headers=headers)
     except RuntimeError as exc:
         if _looks_like_scielo_automation_challenge(exc):
+            detail = f" ({exc})" if isinstance(exc, BibliographicRequestError) and exc.category == "http" else ""
             raise ProviderUnavailableError(
                 "scielo",
-                "SciELO bloqueou a automação com Bunny Shield; a fonte foi interrompida após a primeira tentativa.",
-            ) from exc
+                "SciELO bloqueou a automação com Bunny Shield; a fonte foi interrompida após a primeira tentativa." + detail,
+            ) from None
         raise
     if _looks_like_scielo_automation_challenge(raw):
         raise ProviderUnavailableError(
@@ -1214,6 +1230,13 @@ def _core(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], dic
         recovery_url = build_url(degraded_limit)
         try:
             payload = fetch(recovery_url, retries=_core_degraded_max_retries(config))
+        except BibliographicRequestError as recovery_exc:
+            error_type = BibliographicPolicyError if isinstance(recovery_exc, BibliographicPolicyError) else BibliographicRequestError
+            raise error_type(
+                recovery_exc.category,
+                "CORE não respondeu após recuperação com limite reduzido "
+                f"({degraded_limit} resultados): {recovery_exc}",
+            ) from None
         except RuntimeError as recovery_exc:
             raise RuntimeError(
                 "CORE não respondeu após recuperação com limite reduzido "
@@ -1599,36 +1622,88 @@ def _select_triage_records(records: list[dict[str, Any]], config: dict[str, Any]
 
 def _enrich_with_unpaywall(records: list[dict[str, Any]], config: dict[str, Any], *, progress: Progress = None) -> dict[str, Any]:
     email = _env("UNPAYWALL_EMAIL")
-    if not config.get("enrich_unpaywall"):
-        return {"enabled": False, "checked": 0, "enriched": 0, "reason": "desativado"}
+    result = {"enabled": bool(config.get("enrich_unpaywall")), "checked": 0,
+              "enriched": 0, "reason": "", "succeeded": 0, "errors": 0,
+              "invalid": 0, "no_location": 0, "results": []}
+    if not result["enabled"]:
+        result["reason"] = "desativado"
+        return result
     if not email:
-        return {"enabled": True, "checked": 0, "enriched": 0, "reason": "UNPAYWALL_EMAIL ausente"}
+        result["reason"] = "UNPAYWALL_EMAIL ausente"
+        return result
     candidates = [item for item in records if item.get("doi") and not item.get("url_pdf_aberto")]
-    checked = 0
-    enriched = 0
-    for item in candidates[: int(config.get("unpaywall_limit") or 0)]:
+    limit = max(0, int(config.get("unpaywall_limit") or 0))
+    for item in candidates[:limit]:
         if progress:
-            progress(f"Consultando Unpaywall para acesso aberto ({checked + 1}/{min(len(candidates), int(config.get('unpaywall_limit') or 0))})")
-        url = f"https://api.unpaywall.org/v2/{_doi(item.get('doi'))}?" + urlencode({"email": email})
+            progress(f"Consultando Unpaywall para acesso aberto ({result['checked'] + 1}/{min(len(candidates), limit)})")
+        doi = _doi(item.get("doi"))
+        # Identificadores são dados externos: nunca registrar consultas ou credenciais.
+        safe_doi = doi if re.fullmatch(r"10\.\d{4,9}/[a-z0-9._;()/:-]+", doi) else ""
+        ident = str(item.get("id_registro") or "")
+        safe_id = ident if re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", ident) else ""
+        entry = {"id": safe_id, "doi": safe_doi}
+        url = f"https://api.unpaywall.org/v2/{doi}?" + urlencode({"email": email})
         try:
-            payload = _request_json(url) or {}
+            payload = _request_json(url)
+            if (not isinstance(payload, dict)
+                or (payload.get("best_oa_location") is not None and not isinstance(payload["best_oa_location"], dict))
+                or (payload.get("oa_locations") is not None and (not isinstance(payload["oa_locations"], list) or any(not isinstance(loc, dict) for loc in payload["oa_locations"])))):
+                raise BibliographicRequestError("invalid_response", "Resposta Unpaywall inválida.")
+            locations = [payload.get("best_oa_location"), *(payload.get("oa_locations") or [])]
+            # Validar todos os campos antes de modificar o registro: uma resposta
+            # parcialmente malformada não é evidência de localização utilizável.
+            for location in locations:
+                if not isinstance(location, dict):
+                    continue
+                for field in ("url_for_pdf", "url"):
+                    value = location.get(field)
+                    if value is None or value == "":
+                        continue
+                    if not isinstance(value, str) or not value.strip():
+                        raise BibliographicRequestError("invalid_response", "Resposta Unpaywall inválida.")
+                    try:
+                        parsed = urlsplit(value.strip())
+                        # A leitura da porta também detecta portas malformadas.
+                        parsed.port
+                        valid = (parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+                                 and parsed.username is None and parsed.password is None
+                                 and not any(char.isspace() or ord(char) < 32 for char in value))
+                    except ValueError:
+                        valid = False
+                    if not valid:
+                        raise BibliographicRequestError("invalid_response", "Resposta Unpaywall inválida.")
+            found = False
+            for location in locations:
+                if not isinstance(location, dict):
+                    continue
+                pdf = location.get("url_for_pdf")
+                landing = location.get("url")
+                link = next((value.strip() for value in (pdf, landing) if isinstance(value, str) and value.strip()), "")
+                if link:
+                    item["url_pdf_aberto"] = link
+                    found = True
+                    break
+            result["succeeded"] += 1
+            if found:
+                result["enriched"] += 1
+                entry["status"] = "enriched"
+            else:
+                result["no_location"] += 1
+                entry["status"] = "no_location"
+        except BibliographicRequestError as exc:
+            if exc.category in ("invalid_json", "invalid_response"):
+                result["invalid"] += 1
+                entry.update(status="invalid", category=exc.category)
+            else:
+                result["errors"] += 1
+                entry.update(status="error", category=exc.category)
         except Exception:
-            checked += 1
-            time.sleep(0.12)
-            continue
-        locations = [payload.get("best_oa_location"), *(payload.get("oa_locations") or [])]
-        for location in locations:
-            if not isinstance(location, dict):
-                continue
-            pdf = str(location.get("url_for_pdf") or "").strip()
-            landing = str(location.get("url") or "").strip()
-            if pdf or landing:
-                item["url_pdf_aberto"] = pdf or landing
-                enriched += 1
-                break
-        checked += 1
+            result["errors"] += 1
+            entry.update(status="error", category="unknown")
+        result["checked"] += 1
+        result["results"].append(entry)
         time.sleep(0.12)
-    return {"enabled": True, "checked": checked, "enriched": enriched, "reason": ""}
+    return result
 
 
 def _write_json(path: Path, value: Any) -> None:
@@ -1865,7 +1940,7 @@ def run_external_prisma_search(
                     progress(f"{PROVIDER_LABELS[source]} interrompida — {interrupted_detail}")
                 break
             except Exception as exc:
-                source_queries.append({"id": plan["id"], "bloco_id": plan["bloco_id"], "bloco_rotulo": plan["bloco_rotulo"], "rotulo": plan["rotulo"], "consulta": plan["consulta"], "url": "", "retrieved": 0, "error": str(exc)})
+                source_queries.append({"id": plan["id"], "bloco_id": plan["bloco_id"], "bloco_rotulo": plan["bloco_rotulo"], "rotulo": plan["rotulo"], "consulta": plan["consulta"], "url": "", "retrieved": 0, "error": str(exc) if isinstance(exc, BibliographicRequestError) else "Falha não classificada do provedor."})
             time.sleep(0.20)
 
         status = interrupted_status if interrupted_status and not source_success else ""
