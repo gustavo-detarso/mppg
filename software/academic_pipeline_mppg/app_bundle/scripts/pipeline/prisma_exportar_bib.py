@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-import argparse, csv, re, unicodedata
+import argparse, csv, json, re, unicodedata
 from pathlib import Path
+
+if __package__:
+    from .bibtex_fields import format_field, text_value
+else:
+    from bibtex_fields import format_field, text_value
 
 TRUTHY = {"sim","s","yes","y","true","1","incluir","incluido","incluído"}
 
@@ -27,27 +32,43 @@ def read_rows(path):
         return list(csv.DictReader(f,dialect=dialect(path)))
 
 def included(row):
-    inc=norm(get(row,"incluir_final","incluido","incluído","incluir","include_final"))
-    if inc in TRUTHY: return True
+    final_columns={norm(n) for n in ("incluir_final","incluido","incluído","incluir","include_final")}
+    if final_columns & {norm(k) for k in row}:
+        return norm(get(row,"incluir_final","incluido","incluído","incluir","include_final")) in TRUTHY
     return norm(get(row,"decisao_titulo_resumo","decisão_título_resumo"))=="incluir" and norm(get(row,"decisao_texto_completo","decisão_texto_completo")) in {"incluir","incluido","sim"}
 
 def year_from(row):
     y=get(row,"ano","year","publication_year","published_year","published")
-    m=re.search(r"(19|20)\d{2}", y or " ".join(map(str,row.values())))
-    return m.group(0) if m else ""
+    m=re.fullmatch(r"((?:1[0-9]|20)\d{2})(?:-\d{2}(?:-\d{2})?)?", y)
+    return m.group(1) if m else ""
 
 def bib_escape(s):
-    s=str(s or "").strip()
-    for a,b in [("\\",r"\textbackslash{}"),("&",r"\&"),("%",r"\%"),("$",r"\$"),("#",r"\#"),("_",r"\_")]:
-        s=s.replace(a,b)
-    return s
+    return text_value(s)
 
 def split_authors(s):
-    s=str(s or "").strip().strip("[]")
+    s=str(s or "").strip()
     if not s: return ""
-    parts=re.split(r"\s*;\s*|\s+\band\b\s+|\s+\be\s+|\s*\|\s*",s,flags=re.I)
-    parts=[p.strip(" '\"\t\r\n") for p in parts if p.strip(" '\"\t\r\n")]
-    return " and ".join(parts) if parts else s
+    if s.startswith("["):
+        try:
+            items=json.loads(s)
+        except json.JSONDecodeError:
+            items=None
+        if isinstance(items,list) and all(isinstance(v,str) for v in items):
+            return " and ".join(v.strip() for v in items if v.strip())
+        s=s.strip("[]")
+    # Preserve explicit BibLaTeX corporate-name braces. Keep the legacy
+    # separator contract outside protected groups (including Portuguese "e").
+    tokens=re.split(r"(\s*;\s*|\s+\band\b\s+|\s+\be\s+|\s*\|\s*)",s,flags=re.I)
+    parts=[]; buf=""; depth=0
+    for i, token in enumerate(tokens):
+        if i%2 and depth==0:
+            if buf.strip(): parts.append(buf.strip(" '\"\t\r\n"))
+            buf=""
+        else:
+            buf+=token
+            depth+=token.count("{")-token.count("}")
+    if buf.strip(): parts.append(buf.strip(" '\"\t\r\n"))
+    return " and ".join(parts)
 
 def make_key(authors,year,title,used):
     base="autor"
@@ -79,16 +100,34 @@ def row_entry(row,used):
     journal=get(row,"periodico","periódico","journal","journaltitle","venue","source","container_title","publication")
     doi=get(row,"doi"); url=get(row,"url","link","source_url","landing_page")
     abstract=get(row,"resumo","abstract","summary")
-    entry_type="article" if journal else "misc"
+    explicit=get(row,"entry_type","entrytype","tipo_bibtex").lower()
+    allowed={"article","book","incollection","inbook","report","thesis","misc","online"}
+    if explicit and explicit not in allowed:
+        raise ValueError("Tipo BibLaTeX explícito não reconhecido.")
+    entry_type=explicit or ("article" if journal else "misc")
     fields=[("title",title)]
     if authors: fields.append(("author",authors))
     if year: fields.append(("year",year))
-    if journal: fields.append(("journaltitle",journal))
+    if journal and entry_type=="article": fields.append(("journaltitle",journal))
+    if journal and entry_type in {"incollection","inbook"} and not get(row,"booktitle","titulo_livro"):
+        fields.append(("booktitle",journal))
+    for field, aliases in {
+        "editor":("editores","editors","editor","organizadores"),
+        "booktitle":("booktitle","titulo_livro"),
+        "publisher":("publisher","editora"), "location":("location","local_publicacao"),
+        "edition":("edition","edicao","edição"), "volume":("volume",),
+        "number":("number","numero","número","issue"),
+        "pages":("pages","paginas","páginas","page"), "isbn":("isbn",),
+        "issn":("issn",), "urldate":("urldate","data_acesso"),
+    }.items():
+        value=get(row,*aliases)
+        if value:
+            fields.append((field,split_authors(value) if field=="editor" else value))
     if doi: fields.append(("doi",doi))
     if url: fields.append(("url",url))
-    if abstract: fields.append(("abstract",abstract[:900]))
+    if abstract: fields.append(("abstract",abstract))
     key=make_key(authors,year,title,used)
-    body=",\n".join(f"  {k} = {{{bib_escape(v)}}}" for k,v in fields)
+    body=",\n".join("  "+format_field(k,v) for k,v in fields)
     return f"@{entry_type}{{{key},\n{body}\n}}"
 
 def export_bib(out_dir,prefix,input_csv=None,output_bib=None,filter_included=None):

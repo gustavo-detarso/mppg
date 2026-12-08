@@ -437,6 +437,9 @@ def parse_bib_entries(bib: Path) -> dict[str, dict[str, str]]:
                 raw_val = body[val_start:k]
                 pos = k + 1
             fields[name] = bibtex_unescape(raw_val)
+            if name in {"author", "editor"}:
+                # Preserve the inner BibTeX name groups; the display field stays compatible.
+                fields["_" + name + "_bibtex"] = _strip_outer(raw_val)
         if "year" not in fields:
             date = fields.get("date", "")
             ym = re.search(r"(?:19|20)\d{2}", date)
@@ -448,19 +451,49 @@ def parse_bib_entries(bib: Path) -> dict[str, dict[str, str]]:
 
 
 def split_authors(author_field: str) -> list[str]:
-    author_field = bibtex_unescape(author_field or "")
-    if not author_field:
-        return []
-    if " and " in author_field:
-        parts = re.split(r"\s+and\s+", author_field)
-    elif ";" in author_field:
-        parts = author_field.split(";")
-    else:
-        parts = [author_field]
-    return [p.strip() for p in parts if p.strip()]
+    """Split only top-level name separators, preserving corporate-name groups."""
+    text = (author_field or "").strip()
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        if depth == 0:
+            sep = re.match(r"\s+and\s+|;", text[i:], flags=re.I)
+            if sep:
+                parts.append(text[start:i].strip())
+                i += len(sep.group())
+                start = i
+                continue
+        i += 1
+    parts.append(text[start:].strip())
+    return [p for p in parts if p]
+
+
+def institutional_name(author: str) -> bool:
+    """A complete protective group represents one literal BibTeX name."""
+    value = author.strip()
+    if not (value.startswith("{") and value.endswith("}")):
+        return False
+    depth = 0
+    for i, ch in enumerate(value):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i == len(value) - 1
+    return False
 
 
 def surname(author: str) -> str:
+    if institutional_name(author):
+        return bibtex_unescape(author)
     author = bibtex_unescape(author)
     if not author:
         return ""
@@ -476,6 +509,8 @@ def surname(author: str) -> str:
 
 
 def author_abnt(author: str) -> str:
+    if institutional_name(author):
+        return bibtex_unescape(author).upper()
     author = bibtex_unescape(author)
     if not author:
         return ""
@@ -492,9 +527,9 @@ def author_abnt(author: str) -> str:
 
 
 def authors_abnt(fields: dict[str, str]) -> str:
-    authors = split_authors(fields.get("author", ""))
+    authors = split_authors(fields.get("_author_bibtex", fields.get("author", "")))
     if not authors:
-        editor = split_authors(fields.get("editor", ""))
+        editor = split_authors(fields.get("_editor_bibtex", fields.get("editor", "")))
         authors = editor
     if not authors:
         return (fields.get("organization") or fields.get("institution") or fields.get("id") or "REFERÊNCIA").upper()
@@ -503,7 +538,7 @@ def authors_abnt(fields: dict[str, str]) -> str:
 
 
 def citation_label(fields: dict[str, str], textual: bool = False) -> str:
-    authors = [surname(a) for a in split_authors(fields.get("author", ""))]
+    authors = [surname(a) for a in split_authors(fields.get("_author_bibtex", fields.get("author", "")))]
     authors = [a for a in authors if a]
     if not authors:
         title = fields.get("title") or fields.get("id") or "Fonte"

@@ -120,6 +120,7 @@ def render_prisma_docx(report: PrismaReport, output_path: Path, reference_docx: 
         ["Registros após deduplicação", str(report.flow.apos_deduplicacao)],
         ["Registros triados por título/resumo", str(report.flow.triados_titulo_resumo)],
         ["Excluídos na triagem", str(report.flow.excluidos_titulo_resumo)],
+        *[[label, str(value)] for label, value in (("Textos procurados", report.flow.textos_procurados), ("Textos não recuperados", report.flow.textos_nao_recuperados)) if value is not None],
         ["Textos completos avaliados", str(report.flow.avaliados_texto_completo)],
         ["Excluídos após texto completo", str(report.flow.excluidos_texto_completo)],
         ["Estudos incluídos", str(report.flow.incluidos)],

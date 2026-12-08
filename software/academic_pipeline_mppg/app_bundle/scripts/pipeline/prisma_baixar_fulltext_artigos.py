@@ -2,6 +2,11 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+if __package__:
+    from . import safe_bibliographic_http as safe_http
+else:
+    import safe_bibliographic_http as safe_http
+
 import argparse
 import csv
 import json
@@ -9,7 +14,6 @@ import os
 import re
 import time
 import urllib.parse
-import urllib.request
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -124,18 +128,15 @@ def fetch_json(url: str, headers: dict | None = None, timeout: int = 30) -> dict
     h = {"User-Agent": "academic_pipeline_fulltext_downloader/1.1"}
     if headers:
         h.update(headers)
-    req = urllib.request.Request(url, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+    data, _, _ = safe_http.get(url, headers=h, timeout=timeout)
+    return json.loads(data.decode("utf-8", errors="replace"))
 
 def download_pdf(url: str, dest: Path, timeout: int = 60) -> tuple[bool, str]:
     try:
-        req = urllib.request.Request(url, headers={
+        data, _, _ = safe_http.get(url, headers={
             "User-Agent": "academic_pipeline_fulltext_downloader/1.1",
             "Accept": "application/pdf,application/octet-stream;q=0.9,*/*;q=0.1",
-        })
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = resp.read()
+        }, timeout=timeout, max_bytes=safe_http.PDF_LIMIT)
         if not data[:2048].lstrip().startswith(b"%PDF"):
             return False, "resposta não parece PDF"
         dest.parent.mkdir(parents=True, exist_ok=True)

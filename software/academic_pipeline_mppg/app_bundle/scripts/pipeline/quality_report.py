@@ -15,21 +15,12 @@ else:
 # Compatibilidade temporária entre pacote oficial e execução direta.
 if __package__:
     from .utils import normalize_title_loose, write_json, write_text
+    from .document_validator import find_technical_leaks_in_text
+    from .citation_renderer import LATEX_CITATION_PATTERN
 else:
     from utils import normalize_title_loose, write_json, write_text
-
-TECHNICAL_TERMS = [
-    "metadados incompletos",
-    "metadados inferidos",
-    "cache local",
-    "fulltext_cache",
-    "limitação de acesso",
-    "extração textual",
-    "OCR",
-    "pipeline",
-    "material fornecido pelo professor",
-]
-
+    from document_validator import find_technical_leaks_in_text
+    from citation_renderer import LATEX_CITATION_PATTERN
 
 def _strip_non_visible_org_regions(text: str) -> str:
     """Remove regiões técnicas do Org antes da varredura de qualidade."""
@@ -46,17 +37,30 @@ def _technical_terms_found(text: str) -> list[str]:
     Termos são buscados com fronteira alfanumérica depois de normalização.
     """
     visible = _strip_non_visible_org_regions(text)
-    normalized = normalize_title_loose(visible)
-    found: list[str] = []
-    for term in TECHNICAL_TERMS:
-        raw = str(term)
-        term_norm = normalize_title_loose(raw)
-        if not term_norm:
-            continue
-        pattern = r"(?<![a-z0-9])" + re.escape(term_norm) + r"(?![a-z0-9])"
-        if re.search(pattern, normalized):
-            found.append(raw)
-    return found
+    return find_technical_leaks_in_text(re.sub(LATEX_CITATION_PATTERN, "", visible))
+
+
+# Reconhecer a função pela rubrica completa, não por substring ou ID arbitrário.
+AI_DECLARATION_TITLES = {
+    "declaracao de ia", "declaracao de uso de ia",
+    "declaracao de utilizacao de ia", "declaracao de uso de inteligencia artificial",
+    "declaracao de utilizacao de inteligencia artificial",
+    "declaracao de inteligencia artificial",
+}
+
+
+def _is_ai_declaration(section) -> bool:
+    title = normalize_title_loose(section.title)
+    title = re.sub(r"^\d+(?:\s+\d+)*\s+", "", title)
+    return title in AI_DECLARATION_TITLES
+
+
+# Resíduos explícitos de edição. São alertas, nunca reescritas de limitações científicas.
+_OPERATIONAL_MARKERS = re.compile(
+    r"(?im)\[(?:TODO|INSERIR|PREENCHER|REVISAR)(?:\s+[^\]\n]*)?\]"
+    r"|^\s*(?:TODO|FIXME)\s*:"
+    r"|\b(?:aguardando aprova[cç][aã]o do corpus|a ser preenchido pelo pipeline)\b"
+)
 
 
 def _words(text: str) -> int:
@@ -114,7 +118,7 @@ def _org_scan(org_path: Path | None) -> dict[str, Any]:
 def build_quality_report(document: AcademicDocument, *, org_path: Path | None = None, bib_keys: list[str] | None = None, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     layout = str((cfg or {}).get("documento", {}).get("layout") or "") if isinstance((cfg or {}).get("documento", {}), dict) else ""
     is_debate = layout.strip() == "fgv_ficha_debate"
-    bib_keys = bib_keys or list(document.bibliography.entries_used or [])
+    bib_keys = list(document.bibliography.entries_used or []) if bib_keys is None else bib_keys
     section_stats = []
     total_words = 0
     warnings: list[str] = []
@@ -126,10 +130,15 @@ def build_quality_report(document: AcademicDocument, *, org_path: Path | None = 
         section_stats.append({"id": section.id, "title": section.title, "level": section.level, "words": wc, "blocks": len(section.blocks)})
         has_child_after = any((getattr(s, "level", 1) or 1) > (section.level or 1) for s in sections[idx + 1:])
         is_container_heading = len(section.blocks or []) == 0 and has_child_after
-        if wc < 80 and not is_container_heading:
+        if _is_ai_declaration(section) and wc == 0:
+            warnings.append(f"Declaração de IA sem conteúdo: {section.title}.")
+        if wc < 80 and not is_container_heading and not _is_ai_declaration(section):
             warnings.append(f"Seção possivelmente curta: {section.title} ({wc} palavras)")
+    operational_locations = [section.title for section in sections if _OPERATIONAL_MARKERS.search(_section_text(section))]
+    if operational_locations:
+        warnings.append("Possíveis resíduos editoriais: " + "; ".join(operational_locations))
     cited = _collect_citations(document)
-    missing_in_bib = sorted(k for k in cited if bib_keys and k not in set(bib_keys))
+    missing_in_bib = sorted(k for k in cited if k not in set(bib_keys))
     if missing_in_bib:
         warnings.append("Há citações sem chave no .bib: " + ", ".join(missing_in_bib))
     if document.bibliography.entries_used and not is_debate:
@@ -160,6 +169,7 @@ def build_quality_report(document: AcademicDocument, *, org_path: Path | None = 
         "bibliography_entries_not_cited": not_cited,
         "missing_in_bib": missing_in_bib,
         "org_diagnostics": org_diagnostics,
+        "operational_locations": operational_locations,
         "warnings": warnings,
         "ok": not warnings,
     }

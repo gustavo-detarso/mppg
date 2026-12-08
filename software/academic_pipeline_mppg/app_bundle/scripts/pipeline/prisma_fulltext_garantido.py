@@ -2,6 +2,11 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+if __package__:
+    from . import safe_bibliographic_http as safe_http
+else:
+    import safe_bibliographic_http as safe_http
+
 import argparse
 import csv
 import hashlib
@@ -10,7 +15,6 @@ import os
 import re
 import time
 import urllib.parse
-import urllib.request
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -328,20 +332,16 @@ def load_candidates(prisma_out_dir: Path, extra_csvs: list[Path], research_ctx: 
     return rows_all
 
 
-def fetch_bytes(url: str, headers: dict[str, str] | None = None, timeout: int = 45) -> tuple[bytes, str, str]:
+def fetch_bytes(url: str, headers: dict[str, str] | None = None, timeout: int = 45, *, max_bytes: int = safe_http.PDF_LIMIT) -> tuple[bytes, str, str]:
     h = {"User-Agent": "academic_pipeline_fulltext_garantido/1.10"}
     if headers:
         h.update(headers)
-    req = urllib.request.Request(url, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = resp.read()
-        content_type = resp.headers.get("Content-Type", "")
-        final_url = resp.geturl()
-    return data, content_type, final_url
+    data, response_headers, final_url = safe_http.get(url, headers=h, timeout=timeout, max_bytes=max_bytes)
+    return data, response_headers.get("Content-Type", ""), final_url
 
 
 def fetch_text(url: str, headers: dict[str, str] | None = None, timeout: int = 45) -> tuple[str, str]:
-    data, _, final_url = fetch_bytes(url, headers=headers, timeout=timeout)
+    data, _, final_url = fetch_bytes(url, headers=headers, timeout=timeout, max_bytes=safe_http.METADATA_LIMIT)
     return data.decode("utf-8", errors="replace"), final_url
 
 
@@ -819,7 +819,12 @@ def try_download_candidate(
         dest = base.with_name(base.stem + f"_{i:02d}" + base.suffix)
         headers = None
         if cand.get("elsevier_api") and elsevier_key:
-            headers = elsevier_headers(elsevier_key, elsevier_insttoken, accept="application/pdf")
+            try:
+                is_elsevier = safe_http.endpoint(url).origin == ("https", "api.elsevier.com", 443)
+            except safe_http.NetworkPolicyError:
+                is_elsevier = False
+            if is_elsevier:
+                headers = elsevier_headers(elsevier_key, elsevier_insttoken, accept="application/pdf")
         ok, msg = download_pdf(url, dest, headers=headers)
         if ok:
             cand = dict(cand)

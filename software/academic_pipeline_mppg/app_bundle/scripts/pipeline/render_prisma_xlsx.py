@@ -70,6 +70,7 @@ def render_prisma_xlsx(report: PrismaReport, output_path: Path) -> Path:
         ("Após deduplicação", report.flow.apos_deduplicacao),
         ("Triados", report.flow.triados_titulo_resumo),
         ("Excluídos na triagem", report.flow.excluidos_titulo_resumo),
+        *[(label, value) for label, value in (("Textos procurados", report.flow.textos_procurados), ("Textos não recuperados", report.flow.textos_nao_recuperados)) if value is not None],
         ("Avaliados em texto completo", report.flow.avaliados_texto_completo),
         ("Excluídos após texto completo", report.flow.excluidos_texto_completo),
         ("Incluídos", report.flow.incluidos),

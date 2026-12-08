@@ -7,6 +7,11 @@ no ambiente do MPPG para conservar planilhas XLSX e decisões humanas.
 """
 from __future__ import annotations
 
+if __package__:
+    from . import safe_bibliographic_http as safe_http
+else:
+    import safe_bibliographic_http as safe_http
+
 import argparse
 import csv
 from datetime import datetime, timezone
@@ -24,7 +29,6 @@ from typing import Any, Callable
 import xml.etree.ElementTree as ET
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/'
 MAX_BATCH = 80
@@ -84,9 +88,8 @@ def _default_request_text(url: str, **kwargs: Any) -> str:
         if before is not None:
             before()
         try:
-            req = Request(url, headers={'User-Agent': 'AcademicPipeline-PRISMA/1.1', 'Accept': 'application/xml, application/json'})
-            with urlopen(req, timeout=40) as response:
-                return response.read().decode('utf-8', errors='replace')
+            body, _, _ = safe_http.get(url, headers={'User-Agent': 'AcademicPipeline-PRISMA/1.1', 'Accept': 'application/xml, application/json'}, timeout=40)
+            return body.decode('utf-8', errors='replace')
         except HTTPError as exc:
             status = exc.code
             exc.close()

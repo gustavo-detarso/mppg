@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Gerador interativo completo de TOML para academic_pipeline rc10.7.42.
+"""Gerador interativo completo de TOML para academic_pipeline.
 
 O objetivo é reduzir erro operacional: o usuário escolhe um preset explicável,
 responde apenas os campos necessários e o script gera um TOML completo com as
@@ -38,12 +38,14 @@ from typing import Any
 
 # Compatibilidade temporária entre pacote e script direto.
 if __package__:
+    from .diagnostics import PIPELINE_VERSION
     from .prisma_busca_externa import (
         expand_provider_selection,
         provider_selection_choices,
         provider_statuses,
     )
 else:
+    from diagnostics import PIPELINE_VERSION
     from prisma_busca_externa import (
         expand_provider_selection,
         provider_selection_choices,
@@ -1826,7 +1828,7 @@ PRESETS: list[Preset] = [
 
 
 def choose_preset() -> Preset:
-    print("\nGerador interativo de TOML — academic_pipeline rc10.7.42")
+    print(f"\nGerador interativo de TOML — academic_pipeline {PIPELINE_VERSION}")
     print("\nPerfis disponíveis:\n")
     for i, p in enumerate(PRESETS, start=1):
         print(f"{i}. {p.label}")
@@ -4404,24 +4406,28 @@ def print_profiles() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Gerador interativo completo de TOML para academic_pipeline rc10.7.42")
+    parser = argparse.ArgumentParser(description=f"Gerador interativo completo de TOML para academic_pipeline {PIPELINE_VERSION}")
     parser.add_argument("--list-profiles", action="store_true", help="Lista presets disponíveis e encerra")
     parser.add_argument("--profile", default="", help="Inicia diretamente em um preset, ex.: atividade_local_fgv")
     parser.add_argument("--project-name", default="", help="Reservado para automações futuras")
     parser.add_argument("--project-dir", default="", help="Diretório que receberá o TOML do projeto; se omitido, o wizard pergunta")
     parser.add_argument("--no-clear", action="store_true", help="Não limpa a tela entre as etapas do wizard")
     parser.add_argument("--tui-theme", choices=["", "fgv"], default="", help="Usa diálogos visuais prompt_toolkit com paleta FGV")
+    parser.add_argument("--planejamento-cientifico", action="store_true", help="Após o wizard, coletar planejamento científico para perfil de pesquisa")
     args = parser.parse_args(argv)
     set_tui_theme(args.tui_theme)
     if args.list_profiles:
         print_profiles()
         return 0
-    generate_interactive(
+    config_path = generate_interactive(
         non_interactive_profile=args.profile or None,
         project_name=args.project_name or None,
         no_clear=bool(args.no_clear),
         project_dir=args.project_dir or None,
     )
+    if args.planejamento_cientifico:
+        from academic_pipeline.scientific_wizard import collect
+        collect(config_path, ask)
     return 0
 
 

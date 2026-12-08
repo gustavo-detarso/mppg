@@ -58,9 +58,12 @@ def extract_cited_keys_from_model_inline(content: list[Inline]) -> list[str]:
     return keys
 
 
+LATEX_CITATION_PATTERN = r"\\(?:parencite|textcite|autocite|footcite|smartcite|citeauthor|citeyear|cite)\*?(?:\[[^\]]*\])*\{([^}]+)\}"
+
+
 def extract_latex_cited_keys(text: str) -> list[str]:
     out: list[str] = []
-    for group in re.findall(r"\\(?:paren|text|auto|foot|smart|cite|citeauthor|citeyear)cite\{([^}]+)\}", text or ""):
+    for group in re.findall(LATEX_CITATION_PATTERN, text or ""):
         for key in group.split(","):
             k = key.strip().lstrip("@")
             if k and k not in out:

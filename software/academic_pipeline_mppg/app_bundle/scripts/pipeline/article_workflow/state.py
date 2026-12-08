@@ -130,7 +130,9 @@ class WorkflowState:
                     stages[key]["status"] = STATUS_PENDING
                 continue
             if any(stages.get(dep, {}).get("status") != STATUS_OK for dep in deps):
-                if stages[key].get("status") not in {STATUS_OK, STATUS_ERROR, STATUS_STALE}:
+                if stages[key].get("status") == STATUS_OK:
+                    stages[key]["status"] = STATUS_STALE
+                elif stages[key].get("status") not in {STATUS_ERROR, STATUS_STALE}:
                     stages[key]["status"] = STATUS_BLOCKED
             elif stages[key].get("status") == STATUS_BLOCKED:
                 stages[key]["status"] = STATUS_PENDING

@@ -14,6 +14,9 @@ import json
 import os
 import re
 import shutil
+import shlex
+import contextlib
+import io
 import subprocess
 import sys
 import tomllib
@@ -781,7 +784,7 @@ class AcademicPipelineTUI:
     def _article_workflow_can_run_or_message(self, stage: str, title: str) -> bool:
         wf = self._article_workflow(require_art_dir=True)
         if wf is None:
-            return True
+            return False
         try:
             ok, msg = wf.can_run(stage)
         except Exception as exc:
@@ -960,12 +963,19 @@ class AcademicPipelineTUI:
             "Selecione o XLSX revisado. O sistema reexportará para triagem_humana.csv e importará no PRISMA final.",
             default=default,
             path_completion=True,
-            allowed_suffixes=(".xlsx", ".csv"),
+            allowed_suffixes=(".xlsx",),
             width=126,
         )
         if not raw:
             return
         reviewed = Path(raw).expanduser().resolve()
+        wf = self._article_workflow(require_art_dir=True)
+        if wf is None:
+            return
+        review = wf.validate_revisao_humana(reviewed)
+        if not review.ok:
+            ui.message("Artigo PRISMA — revisão humana", review.message)
+            return
         rc = self.run_command(
             ["--config", str(path), "--prisma-curadoria-reexportar-xlsx", "--prisma-curadoria-input", str(reviewed), "--prisma-curadoria-out-dir", str(research_out)],
             label="prisma_reexportar_xlsx",
@@ -1289,6 +1299,60 @@ class AcademicPipelineTUI:
         self.run_configured_flow()
 
 
+    def menu_cientifico(self) -> None:
+        """Interface das operações do CLI científico; nenhum estado científico paralelo."""
+        from academic_pipeline.scientific_workflow import STAGES
+
+        project = ui.input_text("Fluxo científico", "Diretório do projeto existente:", path_completion=True, only_directories=True)
+        if not project:
+            return
+        plan = ui.input_text("Fluxo científico", "Caminho do plano JSON relativo ao projeto:", path_completion=False)
+        if not plan:
+            return
+        options = [(stage, stage, []) for stage in STAGES]
+        options += [("pesquisa", "Pesquisa inicial", []),
+                    ("reconciliar-prisma", "Reconciliar PRISMA", []),
+                    ("fechamento", "Fechamento e renderização", []),
+                    ("back", "Voltar", ["0", "q"])]
+        while True:
+            stage = ui.menu("Fluxo científico", "Escolha uma etapa. Consulte o diagnóstico antes de executar; retomadas usam os checkpoints nativos.", options, width=126)
+            if stage in (None, "back"):
+                return
+            extra = ui.input_text(
+                "Opções da etapa", "Argumentos adicionais do CLI (ex.: --plano-redacao plano.json). "
+                "Para aprovações informe os hashes, decisões e responsável explicitamente. Deixe vazio quando não houver opções.", default="")
+            if extra is None:
+                continue
+            try:
+                args = shlex.split(extra)
+                if any(x == "--executar" or x.startswith("--executar=") for x in args):
+                    raise ValueError("A execução deve ser escolhida na tela seguinte")
+            except ValueError as exc:
+                ui.message("Opções inválidas", str(exc))
+                continue
+            mode = ui.menu("Operação científica", "Diagnóstico é somente leitura. Executar pode produzir arquivos ou consumir orçamento.",
+                           [("diagnostico", "Diagnóstico / estado / estimativa", ["d"]),
+                            ("executar", "Executar ou retomar", ["e"]), ("back", "Cancelar", ["0", "q"])])
+            if mode in (None, "back"):
+                continue
+            if mode == "executar" and not ui.confirm("Confirmar execução", "Executar esta etapa com as opções e aprovações informadas?", default=False):
+                continue
+            special = stage in ("pesquisa", "reconciliar-prisma", "fechamento")
+            argv = ["cientifico"] + ([stage, "--projeto", project] if special else ["--projeto", project, "--plano", plan, stage])
+            if stage == "fechamento":
+                argv += ["--plano", plan]
+            argv += args
+            if mode == "executar":
+                argv.append("--executar")
+            from academic_pipeline.cli import main as cli_main
+            output = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    code = cli_main(argv)
+            except SystemExit as exc:
+                code = exc.code
+            ui.message("Resultado científico", f"Código: {code}\n\n{output.getvalue()}", width=126)
+
     def main_menu(self) -> int:
         """Menu principal reorganizado por categorias de uso.
 
@@ -1315,6 +1379,7 @@ class AcademicPipelineTUI:
                     ("configuration", "[3] Projetos, TOML e insumos — criar, selecionar, abrir e conferir", ["3", "p"]),
                     ("validation", "[4] Validação e prompts — checar TOML, diretivas e prompt lock", ["4", "v"]),
                     ("production", "[5] Produção técnica — gerar, importar triagem, renderizar ou recompilar", ["5", "g"]),
+                    ("scientific", "[7] Fluxo científico — estado, etapas e aprovações", ["7", "c"]),
                     ("outputs", "[6] Saídas e relatórios — abrir PDF, DOCX, ORG, logs e pastas", ["6", "o"]),
                     ("exit", "[0] Sair", ["0", "q"]),
                 ],
@@ -1323,7 +1388,10 @@ class AcademicPipelineTUI:
             if choice in {None, "exit"}:
                 return 0
 
-            if choice == "prisma_article":
+            if choice == "scientific":
+                self.menu_cientifico()
+
+            elif choice == "prisma_article":
                 self.menu_prisma_article_flow()
 
             elif choice == "general_documents":

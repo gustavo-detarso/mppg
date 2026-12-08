@@ -21,9 +21,9 @@ else:
     from utils import normalize_title_loose, write_text
 # Compatibilidade temporária entre pacote oficial e execução direta.
 if __package__:
-    from .render_org_latex import is_ai_generated_reference_section_title
+    from .render_org_latex import is_ai_generated_reference_section_title, _fgv_paper_contract, bibliography_style_from_cfg
 else:
-    from render_org_latex import is_ai_generated_reference_section_title
+    from render_org_latex import is_ai_generated_reference_section_title, _fgv_paper_contract, bibliography_style_from_cfg
 
 try:
     from docx import Document
@@ -91,18 +91,22 @@ def bib_to_reference_map(bib_path: Path | None) -> dict[str, dict[str, str]]:
         k = bib_key(e)
         if not k:
             continue
-        out[k] = {name: field(e, name) for name in ["author", "editor", "title", "year", "journaltitle", "booktitle", "publisher", "volume", "number", "pages", "doi", "url"]}
+        out[k] = {name: field(e, name) for name in ["author", "editor", "title", "year", "journaltitle", "journal", "booktitle", "publisher", "volume", "number", "pages", "doi", "url", "location", "address", "edition", "isbn", "issn", "urldate", "note", "date"]}
     return out
 
 
+def _name_helpers():
+    if __package__:
+        from .render_docx_canonico import split_authors, surname, bibtex_unescape
+    else:
+        from render_docx_canonico import split_authors, surname, bibtex_unescape
+    return split_authors, surname, bibtex_unescape
+
+
 def first_author_label(author: str) -> str:
-    if not author:
-        return "Autor"
-    first = re.split(r"\s+and\s+", author, flags=re.I)[0].strip()
-    if "," in first:
-        return first.split(",", 1)[0].strip()
-    parts = first.split()
-    return parts[-1] if parts else first
+    split, surname, _ = _name_helpers()
+    authors = split(author)
+    return surname(authors[0]) if authors else "Autor"
 
 
 def citation_text(cit: Citation, refs: dict[str, dict[str, str]]) -> str:
@@ -116,13 +120,14 @@ def citation_text(cit: Citation, refs: dict[str, dict[str, str]]) -> str:
         return ""
     if cit.mode == "narrative":
         if len(labels) == 1:
-            return labels[0]
-        return ", ".join(labels[:-1]) + " e " + labels[-1]
-    return "(" + "; ".join(labels) + ")"
+            return cit.prefix + labels[0] + cit.suffix
+        return cit.prefix + ", ".join(labels[:-1]) + " e " + labels[-1] + cit.suffix
+    return cit.prefix + "(" + "; ".join(labels) + ")" + cit.suffix
 
 
 def reference_text(key: str, meta: dict[str, str]) -> str:
-    author = (meta.get("author") or meta.get("editor") or "").replace(" and ", "; ")
+    split, _, unescape = _name_helpers()
+    author = "; ".join(unescape(name) for name in split(meta.get("author") or meta.get("editor") or ""))
     year = meta.get("year") or "s.d."
     title = meta.get("title") or key
     venue = meta.get("journaltitle") or meta.get("booktitle") or meta.get("publisher") or ""
@@ -200,9 +205,9 @@ def _md_inlines(content: list[Any]) -> str:
             keys = ["@" + k for k in getattr(item, "keys", [])]
             if getattr(item, "mode", "parenthetical") == "narrative" and keys:
                 # Pandoc narrative citation is not as universal. Keep an author-in-text approximation.
-                parts.append("[" + "; ".join(keys) + "]")
+                parts.append(item.prefix + "[" + "; ".join(keys) + "]" + item.suffix)
             else:
-                parts.append("[" + "; ".join(keys) + "]")
+                parts.append(item.prefix + "[" + "; ".join(keys) + "]" + item.suffix)
         else:
             text = getattr(item, "text", "")
             if getattr(item, "bold", False):
@@ -296,6 +301,14 @@ def render_docx(doc_model: AcademicDocument, output_path: Path, bib_path: Path |
             raise RuntimeError(f"Falha ao renderizar DOCX via Pandoc. Veja {output_path.with_suffix('.pandoc_docx_erro.txt')}")
     if Document is None:
         raise RuntimeError("python-docx não está instalado.")
+    if _fgv_paper_contract(cfg, doc_model) and bibliography_style_from_cfg(cfg, doc_model) == "abnt":
+        if __package__:
+            from .render_docx_fgv_paper import render_fgv_abnt_docx
+        else:
+            from render_docx_fgv_paper import render_fgv_abnt_docx
+        return render_fgv_abnt_docx(doc_model, output_path, bib_path, reference_docx, cfg,
+                                    skip_abstract=_paper_abstract_sidecar_exists(output_path, cfg),
+                                    metadata=bib_to_reference_map(bib_path))
     doc = Document(str(reference_docx)) if reference_docx and reference_docx.exists() else Document()
     setup_styles(doc)
     sec = doc.sections[0]

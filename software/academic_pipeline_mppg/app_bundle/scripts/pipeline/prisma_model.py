@@ -52,26 +52,30 @@ class ScreeningCriteria(BaseModel):
 
 
 class PrismaFlow(BaseModel):
-    identificados: int = 0
-    duplicados_removidos: int = 0
-    apos_deduplicacao: int = 0
-    triados_titulo_resumo: int = 0
-    excluidos_titulo_resumo: int = 0
-    avaliados_texto_completo: int = 0
-    excluidos_texto_completo: int = 0
-    incluidos: int = 0
+    identificados: int = Field(default=0, ge=0)
+    duplicados_removidos: int = Field(default=0, ge=0)
+    apos_deduplicacao: int = Field(default=0, ge=0)
+    triados_titulo_resumo: int = Field(default=0, ge=0)
+    excluidos_titulo_resumo: int = Field(default=0, ge=0)
+    avaliados_texto_completo: int = Field(default=0, ge=0)
+    excluidos_texto_completo: int = Field(default=0, ge=0)
+    incluidos: int = Field(default=0, ge=0)
 
-    @model_validator(mode="after")
-    def normalize_counts(self) -> "PrismaFlow":
-        if self.apos_deduplicacao == 0 and self.identificados:
-            self.apos_deduplicacao = max(0, self.identificados - self.duplicados_removidos)
-        if self.triados_titulo_resumo == 0:
-            self.triados_titulo_resumo = self.apos_deduplicacao
-        if self.excluidos_titulo_resumo == 0 and self.triados_titulo_resumo and self.avaliados_texto_completo:
-            self.excluidos_titulo_resumo = max(0, self.triados_titulo_resumo - self.avaliados_texto_completo)
-        if self.avaliados_texto_completo == 0:
-            self.avaliados_texto_completo = self.incluidos + self.excluidos_texto_completo
-        return self
+    # None = etapa não mensurada; zero = contagem explícita.
+    textos_procurados: int | None = Field(default=None, ge=0)
+    textos_nao_recuperados: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_counts(cls, raw: Any) -> Any:
+        if not isinstance(raw, dict):
+            return raw
+        data = dict(raw)
+        # Só a diferença aritmética conhecida pode completar um campo ausente.
+        # Não presumir que todos os registros foram triados/avaliados.
+        if "apos_deduplicacao" not in data and "identificados" in data and "duplicados_removidos" in data:
+            data["apos_deduplicacao"] = max(0, int(data["identificados"]) - int(data["duplicados_removidos"]))
+        return data
 
 
 class StudyRecord(BaseModel):
@@ -85,7 +89,7 @@ class StudyRecord(BaseModel):
     fonte: str = ""
     arquivo_local: str = ""
     score_aderencia: float | None = None
-    decisao: Literal["incluido", "elegivel", "excluido", "duplicado", "triado", "identificado"] = "incluido"
+    decisao: Literal["incluido", "elegivel", "excluido", "duplicado", "triado", "identificado", "nao_recuperado", "excluido_triagem", "excluido_texto_completo"] = "identificado"
     motivo: str = ""
     justificativa: str = ""
     resumo: str = ""
@@ -123,15 +127,25 @@ class PrismaReport(BaseModel):
     all_records: list[StudyRecord] = Field(default_factory=list)
     diagnostics: Diagnostics = Field(default_factory=Diagnostics)
 
-    @model_validator(mode="after")
-    def normalize_report(self) -> "PrismaReport":
-        if self.flow.incluidos == 0 and self.included_studies:
-            self.flow.incluidos = len(self.included_studies)
-        if self.flow.identificados == 0:
-            self.flow.identificados = len(self.all_records) or len(self.included_studies) + len(self.excluded_studies) + len(self.duplicate_studies)
-        if self.flow.duplicados_removidos == 0 and self.duplicate_studies:
-            self.flow.duplicados_removidos = len(self.duplicate_studies)
-        if self.flow.excluidos_texto_completo == 0 and self.excluded_studies:
-            self.flow.excluidos_texto_completo = len([s for s in self.excluded_studies if s.decisao == "excluido"])
-        self.flow = PrismaFlow.model_validate(self.flow.model_dump())
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_report(cls, raw: Any) -> Any:
+        if not isinstance(raw, dict):
+            return raw
+        data = dict(raw)
+        flow = data.get("flow")
+        if isinstance(flow, PrismaFlow):
+            flow = flow.model_dump(exclude_unset=True)
+        if flow is None:
+            flow = {}
+        if not isinstance(flow, dict):
+            return raw
+        flow = dict(flow)
+        # Listas explícitas constituem dados; não substituir zero informado.
+        for key, bucket in (("incluidos", "included_studies"), ("duplicados_removidos", "duplicate_studies")):
+            if key not in flow and isinstance(data.get(bucket), list):
+                flow[key] = len(data[bucket])
+        if "identificados" not in flow and isinstance(data.get("all_records"), list):
+            flow["identificados"] = len(data["all_records"])
+        data["flow"] = flow
+        return data

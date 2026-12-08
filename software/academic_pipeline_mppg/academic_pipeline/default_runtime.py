@@ -269,7 +269,10 @@ def load_config(path: Path) -> dict[str, Any]:
 
 def make_client(model_override: str | None=None) -> tuple[Any, str]:
     from academic_pipeline.prisma_generic_orchestration import make_client_with_runtime as _ap003e_impl_make_client_1
-    return _ap003e_impl_make_client_1({**globals(), **locals()}, model_override)
+    from academic_pipeline import scientific_budget
+    context = os.environ.get(scientific_budget.ENV)
+    client, model = _ap003e_impl_make_client_1({**globals(), **locals()}, model_override)
+    return scientific_budget.wrap_from_context(client, model, context), model
 
 
 def _section(cfg: dict[str, Any], name: str) -> dict[str, Any]:
@@ -873,6 +876,14 @@ def _ap003f_pipeline_core() -> int:
     paper_abstract_bundle: dict[str, Any] = {}
     paper_abstract_path = abstract_sidecar_path(out_dir, prefix)
 
+    # Contrato novo e restrito ao perfil paper_fgv. Outros layouts preservam fluxo legado.
+    paper_fgv_contract = str(doc_cfg.get("layout") or "").strip() == "paper_fgv"
+    if paper_fgv_contract:
+        from app_bundle.scripts.pipeline.document_contract import (
+            normalize_parenthetical_citations, paper_fgv_contract_errors,
+            enforce_existing_paper_unchanged,
+        )
+
     if args.somente_renderizar:
         if not document_json_path.exists():
             raise FileNotFoundError(f"document.json não encontrado para --somente-renderizar: {document_json_path}")
@@ -885,6 +896,7 @@ def _ap003f_pipeline_core() -> int:
                 raise RuntimeError("Contrato da ficha de debate inválido: " + "; ".join(debate_errors))
         stage("Resolvendo bibliografia para renderização")
         bib_path, bib_keys = resolve_bib_for_existing_document(document, document_json_path, out_dir, prefix)
+        existing_snapshot = document.model_dump_json() if paper_fgv_contract else None
         stage("Saneando document_model existente")
         document, leak_repairs = sanitize_document_model_technical_leaks(document)
         if leak_repairs:
@@ -892,6 +904,11 @@ def _ap003f_pipeline_core() -> int:
         document, raw_key_repairs = sanitize_document_model_raw_bibkeys(document, bib_keys)
         if raw_key_repairs:
             warnings.append("Chaves BibTeX cruas convertidas em citações LaTeX no document_model existente: " + ", ".join(raw_key_repairs[:20]))
+        if paper_fgv_contract:
+            # Não normalizar silenciosamente um JSON já aprovado.
+            normalize_parenthetical_citations(document)
+            enforce_existing_paper_unchanged(existing_snapshot, document)
+            raise_if_errors(paper_fgv_contract_errors(document, bib_path), "Contrato documental paper_fgv falhou")
         if paper_abstracts_enabled(cfg):
             if paper_abstract_path.exists():
                 paper_abstract_bundle = read_paper_abstract_bundle(paper_abstract_path)
@@ -1010,6 +1027,11 @@ def _ap003f_pipeline_core() -> int:
         document, raw_key_repairs = sanitize_document_model_raw_bibkeys(document, bib_keys)
         if raw_key_repairs:
             warnings.append("Chaves BibTeX cruas convertidas em citações LaTeX no document_model: " + ", ".join(raw_key_repairs[:20]))
+        if paper_fgv_contract:
+            citation_repairs = normalize_parenthetical_citations(document)
+            if citation_repairs:
+                warnings.append("Fronteiras de citações normalizadas no documento canônico: " + ", ".join(citation_repairs))
+            raise_if_errors(paper_fgv_contract_errors(document, bib_path), "Contrato documental paper_fgv falhou")
         stage("Validando document_model")
         if str(doc_cfg.get("layout") or "").strip() == "fgv_ficha_debate":
             from app_bundle.scripts.pipeline.document_builder import _debate_violations

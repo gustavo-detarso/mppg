@@ -405,6 +405,31 @@ def inject_paper_abstracts_into_docx(docx_path: Path, bundle: dict[str, Any], la
     except ImportError as exc:  # pragma: no cover - depende do ambiente do usuário
         raise PaperAbstractError("python-docx não está disponível para inserir resumos no DOCX.") from exc
     document = Document(str(docx_path))
+    # Styles supplied only by the native FGV ABNT paper renderer. Existing
+    # abstract paragraphs are replaced deterministically, including a native
+    # fallback abstract when the sidecar is authoritative.
+    styles = {'MPPG Paper Abstract Heading', 'MPPG Paper Abstract Body', 'MPPG Paper Abstract Keywords'}
+    if styles.issubset({style.name for style in document.styles}):
+        for paragraph in list(document.paragraphs):
+            if paragraph.style.name in styles:
+                paragraph._p.getparent().remove(paragraph._p)
+        anchor = _docx_anchor(document)
+        created = []
+        for row in rows:
+            created.append(document.add_paragraph(str(row.get('heading') or 'Resumo').upper(), style='MPPG Paper Abstract Heading'))
+            created.append(document.add_paragraph(str(row.get('abstract') or '').strip(), style='MPPG Paper Abstract Body'))
+            if bool(row.get('include_keywords', True)):
+                keywords = '; '.join(str(item).strip() for item in _as_list(row.get('keywords')) if str(item).strip())
+                if keywords:
+                    paragraph = document.add_paragraph(style='MPPG Paper Abstract Keywords')
+                    paragraph.add_run(str(row.get('keywords_heading') or 'Palavras-chave') + ': ').bold = True
+                    paragraph.add_run(keywords + '.')
+                    created.append(paragraph)
+        if anchor is not None:
+            for paragraph in created:
+                anchor._p.addprevious(paragraph._p)
+        document.save(str(docx_path))
+        return
     anchor = _docx_anchor(document)
     created: list[Any] = []
     for row in rows:

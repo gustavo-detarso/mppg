@@ -224,6 +224,19 @@ def _latex_class_from_layout(cfg: dict[str, Any] | None, doc: AcademicDocument |
     return str(doc_cfg.get("classe_latex") or default)
 
 
+def _fgv_paper_contract(cfg: dict[str, Any] | None, doc: AcademicDocument) -> bool:
+    """Contrato visual homologado do paper FGV; não afeta atividades/dissertação."""
+    spec = _layout_spec(cfg, doc)
+    return bool(
+        spec and spec.institution == "fgv" and spec.id == "paper_fgv"
+        and spec.genero_academico == "paper" and spec.classe_latex == "fgv-paper"
+        and spec.front_matter in {"paper_fgv", "paper"}
+    )
+
+
+_FGV_PAPER_NOINDENT = r"@@latex:\ifhmode\unskip\else\noindent\fi\ignorespaces{}@@"
+
+
 def _first_nonempty(*values: Any, default: str = "") -> str:
     for v in values:
         s = str(v or "").strip()
@@ -561,9 +574,10 @@ def render_paper_front_matter(doc: AcademicDocument, bib_filename: str, cfg: dic
     elif doc.abstract and doc.abstract.texto:
         # Compatibilidade: usa o resumo do document_model somente quando não
         # existe o sidecar auditável de resumos do paper.
-        lines += ["", "#+begin_abstract", doc.abstract.texto.strip()]
+        indent_guard = _FGV_PAPER_NOINDENT if _fgv_paper_contract(cfg, doc) else ""
+        lines += ["", "#+begin_abstract", indent_guard + doc.abstract.texto.strip()]
         if doc.abstract.palavras_chave:
-            lines += ["", "Palavras-chave: " + "; ".join(doc.abstract.palavras_chave) + "."]
+            lines += ["", indent_guard + "Palavras-chave: " + "; ".join(doc.abstract.palavras_chave) + "."]
         lines.append("#+end_abstract")
     return "\n".join(lines).strip() + "\n\n"
 
@@ -1135,6 +1149,26 @@ def render_org_latex(doc: AcademicDocument, output_path: Path, bib_filename: str
     org += render_after_references_figures(doc)
     org = normalize_snippet_placeholders(org)
     org = strip_org_cite_export_lines(org)
+    # Org 9.5 pode descartar style=abnt no preâmbulo exportado. Para o
+    # contrato FGV paper homologado, explicitar o processador e as opções
+    # antes da carga do pacote. Demais layouts mantêm o fluxo legado.
+    bib_cfg = _cfg_section(render_cfg, "bibliografia")
+    doc_cfg = _cfg_section(render_cfg, "documento")
+    if (_fgv_paper_contract(render_cfg, doc)
+            and bibliography_style_from_cfg(render_cfg, None) == "abnt"
+            and bib_cfg.get("ativo", True) is not False
+            and doc_cfg.get("referencias_formais", True) is not False
+            and bool(bib_keys or doc.bibliography.entries_used)):
+        class_line = "#+LATEX_CLASS: fgv-paper\n"
+        package_line = next((line for line in org.splitlines()
+                             if line.startswith(r"#+LATEX_HEADER: \usepackage[")
+                             and line.endswith("{biblatex}")), None)
+        if package_line is None or org.count(class_line) != 1:
+            raise ValueError("Preâmbulo do paper FGV ABNT não localizado")
+        org = org.replace(class_line, class_line + "#+CITE_EXPORT: biblatex abnt\n", 1)
+        org = org.replace(package_line,
+                          r"#+LATEX_HEADER: \PassOptionsToPackage{style=abnt}{biblatex}"
+                          + "\n" + package_line, 1)
     org = sanitize_raw_bibkeys_in_org(org, doc, bib_keys=bib_keys)
     org = sanitize_numeric_citation_markers_in_org(org, bib_keys=bib_keys or list(doc.bibliography.entries_used or []))
     write_text(output_path, org)

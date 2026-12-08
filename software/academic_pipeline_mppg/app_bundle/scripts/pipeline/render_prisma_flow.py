@@ -12,16 +12,23 @@ else:
 
 
 def flow_items(flow: PrismaFlow) -> list[tuple[str, int]]:
-    return [
+    items = [
         ("Registros identificados", flow.identificados),
         ("Duplicados removidos", flow.duplicados_removidos),
         ("Registros após deduplicação", flow.apos_deduplicacao),
         ("Registros triados por título/resumo", flow.triados_titulo_resumo),
         ("Excluídos na triagem", flow.excluidos_titulo_resumo),
+    ]
+    if flow.textos_procurados is not None:
+        items.append(("Textos procurados", flow.textos_procurados))
+    if flow.textos_nao_recuperados is not None:
+        items.append(("Textos não recuperados", flow.textos_nao_recuperados))
+    items += [
         ("Textos completos avaliados", flow.avaliados_texto_completo),
         ("Excluídos após texto completo", flow.excluidos_texto_completo),
         ("Estudos incluídos", flow.incluidos),
     ]
+    return items
 
 
 def render_prisma_flow_latex(report: PrismaReport) -> str:

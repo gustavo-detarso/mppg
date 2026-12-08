@@ -14,11 +14,13 @@ if __package__:
     from .citation_renderer import (
         extract_cited_keys_from_model_inline,
         extract_latex_cited_keys,
+        LATEX_CITATION_PATTERN,
     )
 else:
     from citation_renderer import (
         extract_cited_keys_from_model_inline,
         extract_latex_cited_keys,
+        LATEX_CITATION_PATTERN,
     )
 # Compatibilidade temporária entre pacote oficial e execução direta.
 if __package__:
@@ -36,7 +38,7 @@ TECHNICAL_LEAK_TERMS = [
 # A regra é preservar o sentido acadêmico sem expor bastidores técnicos.
 TECHNICAL_LEAK_REPLACEMENTS = [
     (r"(?i)\bOCR\b", "leitura do documento"),
-    (r"(?i)\bpipeline\b", "processo de elaboração"),
+    (r"(?i)(?<!Academic )\bpipeline\b", "processo de elaboração"),
     (r"(?i)fulltext_cache", "corpus local"),
     (r"(?i)cache\s+local", "corpus local"),
     (r"(?i)metadados\s+bibliogr[aá]ficos", "informações bibliográficas"),
@@ -73,6 +75,8 @@ def find_technical_leaks_in_text(value: str) -> list[str]:
     especialmente OCR dentro de "democracia".
     """
     low = normalize_title_loose(value or "")
+    # Nome próprio do software: não constitui vazamento técnico.
+    low = re.sub(r"\bacademic\s+pipeline\s+mppg\b", "", low)
     found: list[str] = []
     for term in TECHNICAL_LEAK_TERMS:
         if re.search(_technical_term_pattern(term), low):
@@ -373,6 +377,18 @@ def _find_technical_leak_locations_in_model(doc: AcademicDocument) -> list[str]:
 
 def validate_document_model(doc: AcademicDocument, bib_keys: list[str], *, strict: bool = True) -> list[str]:
     errors: list[str] = []
+    # MPPG_GUARD_LIST_ITEMS_V1: rejeitar itens sem conteúdo substantivo
+    for _si, _section in enumerate(doc.sections or []):
+        for _bi, _block in enumerate(_section.blocks or []):
+            if _block.type not in {"numbered_list", "bullet_list"}:
+                continue
+            for _ii, _item in enumerate(_block.items or []):
+                _item_text = str(_item or "").strip()
+                if not re.search(r"[A-Za-zÀ-ÿ0-9]", _item_text):
+                    errors.append(
+                        f"Lista inválida em sections[{_si}].blocks[{_bi}].items[{_ii}]: "
+                        "item vazio ou composto apenas por pontuação"
+                    )
     bib_set = set(bib_keys)
     cited = cited_keys_from_document_model(doc)
     missing = [k for k in cited if k not in bib_set]
@@ -445,7 +461,7 @@ def validate_org_text(org_text: str, bib_keys: list[str]) -> list[str]:
     # literal apareça no corpo do PDF/DOCX.
     raw_scan_text = _strip_nonvisible_org_regions(org_text)
     raw_scan_text = re.sub(
-        r"\\(?:paren|text|auto|foot|smart|cite|citeauthor|citeyear)cite\*?(?:\[[^\]]*\])*\{[^}]+\}",
+        LATEX_CITATION_PATTERN,
         "",
         raw_scan_text,
     )
@@ -457,7 +473,7 @@ def validate_org_text(org_text: str, bib_keys: list[str]) -> list[str]:
             if not visible_line.strip():
                 continue
             masked_line = re.sub(
-                r"\\(?:paren|text|auto|foot|smart|cite|citeauthor|citeyear)cite\*?(?:\[[^\]]*\])*\{[^}]+\}",
+                LATEX_CITATION_PATTERN,
                 "",
                 visible_line,
             )
@@ -472,7 +488,7 @@ def validate_org_text(org_text: str, bib_keys: list[str]) -> list[str]:
         errors.append(msg)
     numeric_citation_lines: list[str] = []
     numeric_scan_text = re.sub(
-        r"\\(?:paren|text|auto|foot|smart|cite|citeauthor|citeyear)cite\*?(?:\[[^\]]*\])*\{[^}]+\}",
+        LATEX_CITATION_PATTERN,
         "",
         _strip_nonvisible_org_regions(org_text),
     )

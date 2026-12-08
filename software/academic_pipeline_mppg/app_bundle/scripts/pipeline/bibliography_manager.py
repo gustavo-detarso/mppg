@@ -2,13 +2,19 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+if __package__:
+    from . import safe_bibliographic_http as safe_http
+    from .bibtex_fields import format_field, text_value
+else:
+    import safe_bibliographic_http as safe_http
+    from bibtex_fields import format_field, text_value
+
 import csv
 import json
 import os
 import re
 import time
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -142,6 +148,8 @@ class BibMetadata(BaseModel):
     isbn: str | None = None
     url: str | None = None
     note: str | None = None
+    edition: str | None = None
+    urldate: str | None = None
 
 
 @dataclass
@@ -199,11 +207,10 @@ def doi_for_doc(doc: SourceDoc, manifest: dict[str, str]) -> tuple[str | None, s
 
 def http_get_json(url: str, headers: dict[str, str] | None = None, timeout: int = 25) -> dict[str, Any] | None:
     try:
-        req = urllib.request.Request(url, headers=headers or {})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec academic metadata lookup
-            raw = resp.read().decode(resp.headers.get_content_charset() or "utf-8", errors="replace")
-            data = json.loads(raw)
-            return data if isinstance(data, dict) else None
+        body, response_headers, _ = safe_http.get(url, headers=headers, timeout=timeout)
+        raw = body.decode(response_headers.get_content_charset() or "utf-8", errors="replace")
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
     except Exception:
         return None
 
@@ -214,6 +221,8 @@ def _people_crossref(raw: list[dict[str, Any]] | None) -> list[str]:
         name = " ".join(x for x in [str(a.get("given") or "").strip(), str(a.get("family") or "").strip()] if x).strip()
         if name:
             out.append(name)
+        elif str(a.get("name") or "").strip():
+            out.append("{" + str(a["name"]).strip() + "}")
     return out
 
 
@@ -225,7 +234,8 @@ def crossref_item_to_meta(item: dict[str, Any]) -> BibMetadata:
     issued = item.get("issued") or item.get("published-print") or item.get("published-online") or {}
     year = None
     try:
-        year = str(issued.get("date-parts", [[None]])[0][0])
+        candidate = issued.get("date-parts", [[None]])[0][0]
+        year = str(candidate) if candidate is not None and re.fullmatch(r"\d{4}", str(candidate)) else None
     except Exception:
         pass
     return BibMetadata(
@@ -383,7 +393,7 @@ def infer_bib_metadata_ai(client: Any, model: str, doc: SourceDoc, doi: str | No
     prompt = f"""
 Extraia metadados bibliográficos do documento abaixo e retorne JSON no schema solicitado.
 Regras: não invente DOI, páginas, periódico, editora ou autores. Se souber que é livro, use entry_type=book; se capítulo, incollection; se artigo, article.
-Não inclua observações técnicas.
+Não inclua observações técnicas. Não invente edição. Não preencha urldate: a data de acesso requer registro externo comprovado.
 
 Diretivas complementares carregadas pelo prompt bank:
 {prompt_extras}
@@ -397,6 +407,7 @@ Texto extraído:
     if resp.output_parsed is None:
         raise RuntimeError("IA não retornou metadados bibliográficos estruturados.")
     meta = resp.output_parsed
+    meta.urldate = None  # Não certificar datas de acesso sugeridas pela IA.
     if doi:
         meta.doi = doi
     return meta
@@ -420,9 +431,7 @@ def make_bib_key(meta: BibMetadata, used: set[str]) -> str:
 
 
 def bibtex_escape(text: str) -> str:
-    text = str(text or "").replace("\n", " ").strip()
-    repl = {"&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_"}
-    return "".join(repl.get(ch, ch) for ch in text)
+    return text_value(text)
 
 
 def render_bib_entry(key: str, meta: BibMetadata) -> str:
@@ -435,11 +444,11 @@ def render_bib_entry(key: str, meta: BibMetadata) -> str:
         fields.append(("author", " and ".join(meta.authors)))
     if meta.editors:
         fields.append(("editor", " and ".join(meta.editors)))
-    for name in ["title", "booktitle", "journaltitle", "publisher", "location", "year", "volume", "number", "pages", "doi", "isbn", "url", "note"]:
+    for name in ["title", "booktitle", "journaltitle", "publisher", "location", "year", "volume", "number", "pages", "doi", "isbn", "url", "note", "edition", "urldate"]:
         value = getattr(meta, name, None)
         if value:
             fields.append((name, str(value)))
-    body = ",\n  ".join(f"{n} = {{{bibtex_escape(v)}}}" for n, v in fields)
+    body = ",\n  ".join(format_field(n, v) for n, v in fields)
     return f"@{entry_type}{{{key},\n  {body}\n}}"
 
 

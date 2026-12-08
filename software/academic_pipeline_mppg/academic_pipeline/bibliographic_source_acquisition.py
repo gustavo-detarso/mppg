@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import unicodedata
 import urllib.error
-import urllib.request
+from app_bundle.scripts.pipeline import safe_bibliographic_http as safe_http
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -208,15 +208,13 @@ def _html_fallback(url: str, title: str, originals: Path, target: Path, min_char
     if not url.lower().startswith("https://"):
         return False, "url_html_sem_https", ""
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AcademicPipelineMPPG/1.0", "Accept": "text/html"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            final_url = response.geturl()
-            ct = response.headers.get("Content-Type", "").lower()
-            if not final_url.lower().startswith("https://") or "text/html" not in ct:
-                return False, "resposta_nao_html_https", ""
-            content = response.read(4_000_001)
-            if len(content) > 4_000_000:
-                return False, "html_maior_que_limite", ""
+        content, response_headers, final_url = safe_http.get(
+            url, headers={"User-Agent": "Mozilla/5.0 AcademicPipelineMPPG/1.0", "Accept": "text/html"},
+            timeout=30, max_bytes=safe_http.HTML_LIMIT,
+        )
+        ct = response_headers.get("Content-Type", "").lower()
+        if not final_url.lower().startswith("https://") or "text/html" not in ct:
+            return False, "resposta_nao_html_https", ""
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
         return False, "falha_http_html: " + str(exc), ""
 

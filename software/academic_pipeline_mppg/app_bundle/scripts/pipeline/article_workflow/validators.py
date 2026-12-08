@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .state import STATUS_BLOCKED, STATUS_ERROR, STATUS_OK, STATUS_PENDING, STAGES, WorkflowState
+from .state import STATUS_BLOCKED, STATUS_ERROR, STATUS_OK, STATUS_PENDING, STATUS_STALE, STAGES, WorkflowState
 
 BAD_PDF_PATTERNS = [
     r"LATEX",
@@ -171,12 +172,26 @@ class ArticleWorkflow:
             return StageValidation("xlsx_cut", True, STATUS_OK, "XLSX cut de curadoria IA localizado.", [str(files[0])])
         return StageValidation("xlsx_cut", False, STATUS_PENDING, "Gere o XLSX cut de referências pela IA.", [])
 
-    def validate_revisao_humana(self) -> StageValidation:
+    @staticmethod
+    def _review_sha256(path: Path) -> str:
+        with path.open("rb") as fh:
+            return hashlib.file_digest(fh, "sha256").hexdigest()
+
+    def validate_revisao_humana(self, reviewed_path: Path | None = None) -> StageValidation:
         hr = self.state.data.get("human_review", {}) if isinstance(self.state.data.get("human_review"), dict) else {}
-        confirmed = bool(hr.get("confirmed"))
-        xlsx_path = Path(str(hr.get("xlsx_path") or "")).expanduser() if hr.get("xlsx_path") else None
-        if confirmed and xlsx_path and xlsx_path.exists():
-            return StageValidation("revisao_humana_xlsx", True, STATUS_OK, "Revisão humana do XLSX confirmada.", [str(xlsx_path)])
+        xlsx_path = Path(str(hr.get("xlsx_path"))).expanduser() if hr.get("xlsx_path") else None
+        if hr.get("confirmed") is True:
+            evidence = [str(xlsx_path)] if xlsx_path else []
+            try:
+                valid = (xlsx_path is not None and xlsx_path.is_file()
+                         and xlsx_path.suffix.lower() == ".xlsx"
+                         and (reviewed_path is None or Path(reviewed_path).expanduser().resolve() == xlsx_path.resolve())
+                         and self._review_sha256(xlsx_path) == hr.get("xlsx_sha256"))
+            except OSError:
+                valid = False
+            if valid:
+                return StageValidation("revisao_humana_xlsx", True, STATUS_OK, "Revisão humana do XLSX confirmada por SHA-256.", evidence)
+            return StageValidation("revisao_humana_xlsx", False, STATUS_STALE, "XLSX alterado, ausente, diferente do aprovado ou aprovação legada sem hash. Confirme novamente.", evidence)
         files = self.find_prisma_artifacts(["*.curadoria_ia_referencias.xlsx"])
         if files:
             return StageValidation("revisao_humana_xlsx", False, STATUS_PENDING, "Abra, revise, salve e confirme a revisão humana do XLSX.", [str(files[0])])
@@ -257,7 +272,7 @@ class ArticleWorkflow:
         previous_ok = True
         for result in results:
             status = result.status
-            if not previous_ok and not result.ok:
+            if not previous_ok:
                 status = STATUS_BLOCKED
             self.state.mark(result.key, status, evidence=result.evidence, message=result.message)
             if not result.ok:
@@ -266,12 +281,16 @@ class ArticleWorkflow:
 
     def mark_human_review(self, xlsx_path: Path) -> None:
         xlsx = Path(xlsx_path).expanduser().resolve()
+        if not xlsx.is_file() or xlsx.suffix.lower() != ".xlsx":
+            raise ValueError("Confirmação exige um arquivo XLSX existente.")
+        digest = self._review_sha256(xlsx)
         self.state.data.setdefault("human_review", {})
         self.state.data["human_review"] = {
             "confirmed": True,
             "xlsx_path": str(xlsx),
             "confirmed_at": self.state._now(),
-            "xlsx_mtime": xlsx.stat().st_mtime if xlsx.exists() else None,
+            "xlsx_mtime": xlsx.stat().st_mtime,
+            "xlsx_sha256": digest,
         }
         self.state.mark("revisao_humana_xlsx", STATUS_OK, evidence=[str(xlsx)], message="Revisão humana confirmada pelo usuário.")
 

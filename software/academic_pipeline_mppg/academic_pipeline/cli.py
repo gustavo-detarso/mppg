@@ -13,6 +13,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     # MPPG_MINUTA_CLI_INTEGRATION_V1
     from sys import argv as _minuta_sys_argv
     _minuta_argv = _minuta_sys_argv[1:] if argv is None else list(argv)
+    if _minuta_argv[:2] == ['cientifico', 'fechamento']:
+        from .scientific_closure_cli import main as closure_main
+        return closure_main(_minuta_argv[2:])
+    if _minuta_argv[:2] == ['cientifico', 'reconciliar-prisma']:
+        from .scientific_prisma_cli import main as prisma_main
+        return prisma_main(_minuta_argv[2:])
+    if _minuta_argv[:2] == ['cientifico', 'pesquisa']:
+        from .scientific_search_cli import main as search_main
+        return search_main(_minuta_argv[2:])
+    if _minuta_argv and _minuta_argv[0] == 'cientifico':
+        from .scientific_workflow import main as scientific_main
+        return scientific_main(_minuta_argv[1:])
     if _minuta_argv and _minuta_argv[0] == 'minuta':
         from .minuta_runtime import main as _minuta_main
         return _minuta_main(_minuta_argv[1:])

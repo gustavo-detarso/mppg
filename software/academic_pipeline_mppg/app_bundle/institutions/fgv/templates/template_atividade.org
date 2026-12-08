@@ -49,14 +49,14 @@
 #+BIBLIOGRAPHY: referencias.bib
 
 #+begin_export latex
-\vspace*{6pt}
+\vspace*{0pt}
 \begingroup
 \setlength{\parindent}{0pt}
 \begin{tcolorbox}[colback=FGVHeaderBlueLight!9,colframe=FGVHeaderBlueDark,
 colbacktitle=FGVHeaderBlueDark,coltitle=white,title={Ficha Técnica},
-fonttitle=\bfseries,toptitle=5pt,bottomtitle=4pt,boxrule=0.55pt,sharp corners,arc=0pt,
-left=7pt,right=7pt,top=5pt,bottom=5pt,boxsep=0pt,before skip=0pt,after skip=13pt]
-\begingroup\fontsize{10}{12}\selectfont
+fonttitle=\bfseries,toptitle=1pt,bottomtitle=1pt,boxrule=0.55pt,sharp corners,arc=0pt,
+left=7pt,right=7pt,top=1pt,bottom=1pt,boxsep=0pt,before skip=0pt,after skip=0pt]
+\begingroup\fontsize{10}{10}\selectfont
 \begin{tabularx}{\linewidth}{@{}>{\bfseries}p{4.0cm}X@{}}
 Curso & {{CURSO}} \\
 Turma & {{TURMA}} \\

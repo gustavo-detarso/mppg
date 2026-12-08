@@ -249,19 +249,31 @@ def _record_from_any(raw: dict[str, Any], *, default_decision: str = "identifica
         authors = [str(a.get("name") if isinstance(a, dict) else a).strip() for a in authors_raw if str(a).strip()]
     else:
         authors = []
-    decision = str(raw.get("decisao") or raw.get("decision") or raw.get("status") or default_decision).strip().lower()
-    if "incl" in decision or "include" in decision or "selecion" in decision:
-        decision_norm = "incluido"
-    elif "duplic" in decision:
-        decision_norm = "duplicado"
-    elif "excl" in decision or "exclude" in decision:
-        decision_norm = "excluido"
-    elif "eleg" in decision:
-        decision_norm = "elegivel"
-    elif "tri" in decision:
-        decision_norm = "triado"
+    # Recomendações e seleção para aquisição não equivalem a inclusão final.
+    # Uma decisão final explícita (inclusive PENDENTE) prevalece.
+    final = raw.get("incluir_final")
+    if final is not None:
+        decision = normalize_title_loose(str(final))
+        decision_norm = {"incluir": "incluido", "incluido": "incluido", "incluida": "incluido",
+                         "excluir": "excluido", "excluido": "excluido", "excluida": "excluido"}.get(decision, "identificado")
     else:
-        decision_norm = default_decision
+        decision = normalize_title_loose(str(raw.get("decisao") or raw.get("decision") or raw.get("status") or default_decision))
+        decision_norm = {
+            "incluido": "incluido", "incluida": "incluido", "included": "incluido",
+            "duplicado": "duplicado", "duplicate": "duplicado",
+            "excluido": "excluido", "excluida": "excluido", "excluded": "excluido",
+            "elegivel": "elegivel", "eligible": "elegivel", "triado": "triado",
+            "identificado": "identificado", "nao recuperado": "nao_recuperado",
+            "excluido triagem": "excluido_triagem", "excluido texto completo": "excluido_texto_completo",
+        }.get(decision, "identificado")
+    # A etapa de exclusão precisa estar registrada, não é inferida da exclusão genérica.
+    if normalize_title_loose(str(raw.get("decisao_texto_completo") or "")) == "nao recuperado":
+        decision_norm = "nao_recuperado"
+    else:
+        if normalize_title_loose(str(raw.get("decisao_texto_completo") or "")) in {"excluir", "excluido"}:
+            decision_norm = "excluido_texto_completo"
+        elif normalize_title_loose(str(raw.get("decisao_titulo_resumo") or "")) in {"excluir", "excluido"}:
+            decision_norm = "excluido_triagem"
     score = raw.get("score_aderencia") or raw.get("score") or raw.get("similarity")
     try:
         score_float = float(score) if score is not None and str(score).strip() else None
@@ -291,7 +303,7 @@ def _collect_records_from_json(value: Any, bucket_name: str = "") -> list[StudyR
     if isinstance(value, list):
         for item in value:
             if isinstance(item, dict):
-                rec = _record_from_any(item, default_decision="incluido" if "incl" in bucket_name or "selected" in bucket_name else "identificado")
+                rec = _record_from_any(item, default_decision="identificado")
                 if rec:
                     records.append(rec)
             elif isinstance(item, (list, tuple)):
@@ -345,7 +357,7 @@ def classify_records(records: list[StudyRecord]) -> tuple[list[StudyRecord], lis
             included.append(rec)
         elif rec.decisao == "duplicado":
             duplicates.append(rec)
-        elif rec.decisao == "excluido":
+        elif rec.decisao in {"excluido", "excluido_triagem", "excluido_texto_completo"}:
             excluded.append(rec)
     return included, excluded, duplicates, all_records
 
@@ -362,7 +374,9 @@ def build_prisma_report(
     config_dir = Path(str(cfg.get("__config_dir__") or Path.cwd())).resolve()
 
     external_json = resolve_path(rel.get("prisma_json_path"), config_dir) if rel.get("prisma_json_path") else None
-    if external_json and external_json.exists():
+    if external_json:
+        if not external_json.is_file():
+            raise FileNotFoundError(f"Relatório PRISMA configurado não localizado: {external_json}")
         return PrismaReport.model_validate_json(external_json.read_text(encoding="utf-8"))
 
     bib_meta = parse_bib_metadata(bib_result.bib_path)
@@ -371,11 +385,9 @@ def build_prisma_report(
 
     if artifact_records:
         included, excluded, duplicates, all_records = classify_records(artifact_records)
-        if not included:
-            # fallback: registros elegíveis/triados viram incluídos quando não há decisão explícita.
-            included = [r for r in artifact_records if r.decisao in {"elegivel", "triado", "identificado"}]
-            for r in included:
-                r.decisao = "incluido"
+    elif pesquisa_dir is not None:
+        # Uma busca configurada e vazia não é substituída por corpus local.
+        included, excluded, duplicates, all_records = [], [], [], []
     else:
         included = [study_from_doc(doc, bib_meta, bib_result.key_by_doc_path) for doc in docs]
         excluded = []
@@ -394,19 +406,27 @@ def build_prisma_report(
             rec.url = rec.url or str(meta.get("url") or "")
             rec.fonte = rec.fonte or str(meta.get("fonte") or "")
 
-    identified = int(rel.get("total_identificados") or len(all_records) or len(included) + len(excluded) + len(duplicates))
-    dup_count = int(rel.get("total_duplicados") or len(duplicates))
-    after_dedup = int(rel.get("total_apos_deduplicacao") or max(0, identified - dup_count))
-    fulltext_eval = int(rel.get("total_avaliados_texto_completo") or len(included) + len(excluded))
+    def count(key: str, fallback: int) -> int:
+        # O valor 0 é significativo. Não usar `or` para contagens.
+        return int(rel[key]) if key in rel else fallback
+
+    identified = count("total_identificados", len(all_records))
+    dup_count = count("total_duplicados", len(duplicates))
+    after_dedup = count("total_apos_deduplicacao", max(0, identified - dup_count))
+    triage_excluded = sum(r.decisao == "excluido_triagem" for r in all_records)
+    full_excluded = sum(r.decisao == "excluido_texto_completo" for r in all_records)
+    not_retrieved = sum(r.decisao == "nao_recuperado" for r in all_records)
     flow = PrismaFlow(
         identificados=identified,
         duplicados_removidos=dup_count,
         apos_deduplicacao=after_dedup,
-        triados_titulo_resumo=int(rel.get("total_triados") or after_dedup),
-        excluidos_titulo_resumo=int(rel.get("total_excluidos_triagem") or max(0, after_dedup - fulltext_eval)),
-        avaliados_texto_completo=fulltext_eval,
-        excluidos_texto_completo=int(rel.get("total_excluidos_texto_completo") or len(excluded)),
-        incluidos=int(rel.get("total_incluidos") or len(included)),
+        triados_titulo_resumo=count("total_triados", triage_excluded + sum(r.decisao == "triado" for r in all_records)),
+        excluidos_titulo_resumo=count("total_excluidos_triagem", triage_excluded),
+        avaliados_texto_completo=count("total_avaliados_texto_completo", full_excluded),
+        excluidos_texto_completo=count("total_excluidos_texto_completo", full_excluded),
+        incluidos=count("total_incluidos", len(included)),
+        textos_procurados=count("total_textos_procurados", 0) if "total_textos_procurados" in rel else None,
+        textos_nao_recuperados=count("total_textos_nao_recuperados", not_retrieved) if "total_textos_nao_recuperados" in rel or not_retrieved else None,
     )
 
     diagnostics = Diagnostics(
@@ -421,8 +441,16 @@ def build_prisma_report(
     )
     if artifact_records and not pesquisa_dir:
         diagnostics.avisos.append("Registros de pesquisa encontrados por heurística, mas pesquisa_dir_existente não foi informado explicitamente.")
-    if not artifact_records:
-        diagnostics.avisos.append("Relatório PRISMA construído a partir do corpus local; não houve etapa externa de busca/triagem vinculada.")
+    if pesquisa_dir is not None and not artifact_records:
+        diagnostics.avisos.append("Busca configurada sem registros recuperados; nenhuma inclusão inferida.")
+    elif not artifact_records:
+        diagnostics.avisos.append("Relatório construído a partir do corpus local indicado; não equivale a uma busca/triagem externa.")
+    if artifact_records and not included:
+        diagnostics.avisos.append("Nenhuma decisão explícita de inclusão localizada.")
+    if "total_triados" not in rel or "total_avaliados_texto_completo" not in rel:
+        diagnostics.avisos.append("Triagem e avaliação: contagens não fornecidas integralmente; valores são mínimos observados, não totais confirmados.")
+    if any(r.decisao == "excluido" for r in all_records):
+        diagnostics.avisos.append("Há exclusões sem etapa identificada; não foram atribuídas ao texto completo.")
 
     return PrismaReport(
         metadata=metadata_from_config(cfg),

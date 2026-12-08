@@ -34,8 +34,12 @@ else:
 # Compatibilidade temporária entre pacote oficial e execução direta.
 if __package__:
     from .utils import normalize_title_loose, resolve_path, write_json, write_text
+    from .document_validator import find_technical_leaks_in_text
+    from .citation_renderer import LATEX_CITATION_PATTERN
 else:
     from utils import normalize_title_loose, resolve_path, write_json, write_text
+    from document_validator import find_technical_leaks_in_text
+    from citation_renderer import LATEX_CITATION_PATTERN
 
 
 @dataclass
@@ -134,13 +138,10 @@ def _strip_nonvisible_org_regions(org_text: str) -> str:
 
 def _find_technical_terms_visible(org_text: str) -> list[str]:
     visible = _strip_nonvisible_org_regions(org_text)
-    patterns = {
-        "fulltext_cache": r"(?i)(?<![A-Za-z0-9_])fulltext_cache(?![A-Za-z0-9_])",
-        "metadados incompletos": r"(?i)\bmetadados\s+incompletos\b",
-        "pipeline": r"(?i)(?<![A-Za-z0-9_])pipeline(?![A-Za-z0-9_])",
-        "<empty citation>": r"(?i)<empty citation>",
-    }
-    return [name for name, pat in patterns.items() if re.search(pat, visible)]
+    found = find_technical_leaks_in_text(re.sub(LATEX_CITATION_PATTERN, "", visible))
+    if re.search(r"(?i)<empty citation>", visible):
+        found.append("<empty citation>")
+    return found
 
 
 def _check_config(cfg: dict[str, Any], rules: dict[str, Any], items: list[ComplianceItem]) -> None:

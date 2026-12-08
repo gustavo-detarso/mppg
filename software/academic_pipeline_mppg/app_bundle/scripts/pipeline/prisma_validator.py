@@ -17,9 +17,19 @@ def validate_prisma_report(report: PrismaReport, *, strict: bool = True) -> list
     if not report.metadata.titulo.strip():
         errors.append("Relatório sem título.")
     if report.flow.incluidos != len(report.included_studies):
-        warnings.append(
+        (errors if strict else warnings).append(
             f"Total de incluídos no fluxo ({report.flow.incluidos}) difere da lista de incluídos ({len(report.included_studies)})."
         )
+    f = report.flow
+    if f.duplicados_removidos > f.identificados:
+        errors.append("Duplicados removidos excedem os identificados.")
+    if f.textos_procurados is not None and f.textos_nao_recuperados is not None:
+        if f.textos_nao_recuperados > f.textos_procurados:
+            errors.append("Textos não recuperados excedem os procurados.")
+        if f.avaliados_texto_completo > f.textos_procurados - f.textos_nao_recuperados:
+            errors.append("Textos avaliados excedem os recuperados.")
+    if f.excluidos_texto_completo > f.avaliados_texto_completo:
+        errors.append("Exclusões de texto completo excedem avaliações registradas.")
     if report.flow.identificados < report.flow.incluidos:
         errors.append("Total de identificados menor que total de incluídos.")
     if report.flow.apos_deduplicacao and report.flow.apos_deduplicacao > report.flow.identificados:

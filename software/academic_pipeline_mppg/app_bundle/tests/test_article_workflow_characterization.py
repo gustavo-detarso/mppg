@@ -190,14 +190,6 @@ def test_org_validation_requires_abnt_and_printbibliography(tmp_path: Path) -> N
     assert valid.ok
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Defeito legado catalogado: refresh_from_files marca etapas posteriores "
-        "como bloqueadas, mas WorkflowState.save/_normalize volta a etapa para "
-        "pendente quando a dependência imediata está OK, ignorando falha anterior."
-    ),
-)
 def test_refresh_from_files_should_keep_downstream_stages_blocked_after_first_failure(
     tmp_path: Path,
 ) -> None:
@@ -209,7 +201,7 @@ def test_refresh_from_files_should_keep_downstream_stages_blocked_after_first_fa
 
     assert results[0].key == "briefing"
     assert workflow.state.status("briefing") == STATUS_PENDING
-    assert workflow.state.status("toml_prisma") == STATUS_OK
+    assert workflow.state.status("toml_prisma") == STATUS_BLOCKED
     assert workflow.state.status("prisma_preliminar") == STATUS_BLOCKED
     assert workflow.state.status("pdf_final") == STATUS_BLOCKED
 

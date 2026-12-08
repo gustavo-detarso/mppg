@@ -10,6 +10,11 @@ nem impressas em URLs, logs ou relatórios.
 """
 from __future__ import annotations
 
+if __package__:
+    from . import safe_bibliographic_http as safe_http
+else:
+    import safe_bibliographic_http as safe_http
+
 import csv
 import json
 import os
@@ -24,7 +29,6 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 try:  # A dependência já é usada pelo pipeline principal.
     from dotenv import load_dotenv
@@ -388,7 +392,6 @@ def _request_text(
         "User-Agent": "AcademicPipeline-PRISMA/1.1",
     }
     request_headers.update(headers or {})
-    request = Request(url, headers=request_headers, method="GET")
     retries = max(0, int(http_retries))
     retry_base = max(0.25, float(retry_base_seconds))
     retry_cap = max(retry_base, float(retry_max_seconds))
@@ -408,8 +411,8 @@ def _request_text(
         if before_attempt is not None:
             before_attempt()
         try:
-            with urlopen(request, timeout=timeout) as response:  # nosec B310: endpoints are fixed APIs.
-                return response.read().decode("utf-8", errors="replace")
+            body, _, _ = safe_http.get(url, headers=request_headers, timeout=timeout)
+            return body.decode("utf-8", errors="replace")
         except HTTPError as exc:
             if exc.code in retry_codes and attempt < retries:
                 retry_after = _retry_after_seconds(exc.headers.get("Retry-After"))
@@ -417,10 +420,13 @@ def _request_text(
                     exc.close()
                 except Exception:
                     pass
+                if retry_after is not None and retry_after > retry_cap:
+                    raise RuntimeError(f"HTTP {exc.code}: Retry-After supera limite configurado; retentativa cancelada.") from exc
                 wait_before_retry(f"HTTP {exc.code} recebido", attempt, retry_after)
                 continue
-            body = exc.read().decode("utf-8", errors="replace")[:300] if getattr(exc, "fp", None) else ""
-            raise RuntimeError(f"HTTP {exc.code}: {body}") from exc
+            detail = "Bunny Shield" if exc.reason == "Bunny Shield" else "falha bibliográfica"
+            exc.close()
+            raise RuntimeError(f"HTTP {exc.code}: {detail}") from exc
         except URLError as exc:
             if attempt < retries:
                 wait_before_retry(f"Falha de rede: {exc.reason}", attempt)
