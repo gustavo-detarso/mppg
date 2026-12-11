@@ -13,6 +13,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     # MPPG_MINUTA_CLI_INTEGRATION_V1
     from sys import argv as _minuta_sys_argv
     _minuta_argv = _minuta_sys_argv[1:] if argv is None else list(argv)
+    if _minuta_argv[:2] == ['cientifico', 'bibliografia-r13']:
+        from .r13_bibliographic_interface import main as bibliographic_main
+        return bibliographic_main(_minuta_argv[2:])
+    if _minuta_argv[:2] == ['cientifico', 'r13']:
+        from .r13_runtime import main as r13_main
+        return r13_main(_minuta_argv[2:])
     if _minuta_argv[:2] == ['cientifico', 'fechamento']:
         from .scientific_closure_cli import main as closure_main
         return closure_main(_minuta_argv[2:])

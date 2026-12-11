@@ -376,7 +376,31 @@ def check_config(cfg: dict[str, Any]) -> dict[str, Any]:
         if prisma.get("prisma_json_path") and not (pjson and pjson.exists()):
             err(f"[relatorio_pesquisa].prisma_json_path não existe: {pjson}")
 
-    return {"version": PIPELINE_VERSION, "generated_at": now_iso(), "ok": not errors, "errors": errors, "warnings": warnings}
+    bib_r13 = None
+    if "r13_bibliografia" in cfg:
+        from academic_pipeline.r13_bibliographic_interface import preflight
+        try:
+            bib_r13 = preflight(cfg)
+            warn("R13 bibliográfica: staging offline; execução externa não autorizada.")
+        except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
+            bib_r13 = {"contrato_valido": False, "autorizacao_real": False}
+            err("Configuração bibliográfica R13 inválida: " + type(exc).__name__)
+    r13 = None
+    if 'motor_cientifico' in cfg:
+        from academic_pipeline.r13_config import inspect_config, ConfigError
+        try:
+            r13 = inspect_config(cfg, base)
+            if r13['modo'] == 'r13':
+                err(r13['bloqueio'])
+        except ConfigError as exc:
+            r13 = {'configuracao_valida': False, 'pronto_execucao_r13': False, 'autorizacao_real': False}
+            err(str(exc))
+    report = {"version": PIPELINE_VERSION, "generated_at": now_iso(), "ok": not errors, "errors": errors, "warnings": warnings}
+    if r13 is not None:
+        report['motor_cientifico'] = r13
+    if bib_r13 is not None:
+        report["r13_bibliografia"] = bib_r13
+    return report
 
 
 def print_check_config_report(report: dict[str, Any]) -> None:

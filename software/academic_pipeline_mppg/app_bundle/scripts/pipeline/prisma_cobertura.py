@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import hashlib
+import math
 import json
 import os
 import re
@@ -21,6 +22,12 @@ import tempfile
 import tomllib
 
 MARKER = 'MPPG_COBERTURA_V1_6'
+def _r13_openalex_module():
+    if __package__:
+        from . import r13_openalex_cursor
+    else:
+        import r13_openalex_cursor
+    return r13_openalex_cursor
 SUPPORTED = ('openalex', 'crossref', 'pubmed', 'europe_pmc')
 LEGACY = ('semantic_scholar', 'scopus', 'wos', 'scielo', 'core')
 KNOWN = SUPPORTED + LEGACY
@@ -186,17 +193,17 @@ def _as_count(value: Any) -> int | None:
 
 @contextmanager
 def _paged_request(ns: dict, base: str, *, page: int, size: int, cursor: str | None,
-                   observation: dict[str, Any]):
+                   observation: dict[str, Any], offset: int | None = None):
     original = ns['_request_json']
     def intercept(url: str, *args: Any, **kwargs: Any) -> Any:
         if not _provider_url(base, url):
             return original(url, *args, **kwargs)
         if base == 'openalex':
-            effective = _rewrite(url, per_page=size, page=page + 1, cursor=None, **{'per-page': None})
+            effective = _rewrite(url, per_page=size, page=(offset // size + 1) if offset is not None else page + 1, cursor=None, **{'per-page': None})
         elif base == 'crossref':
             effective = _rewrite(url, rows=size, cursor=cursor or '*', offset=None)
         elif base == 'pubmed':
-            effective = _rewrite(url, retmax=size, retstart=page * size)
+            effective = _rewrite(url, retmax=size, retstart=offset if offset is not None else page * size)
         else:
             effective = _rewrite(url, pageSize=size, cursorMark=cursor or '*', page=None)
         payload = original(effective, *args, **kwargs)
@@ -229,7 +236,7 @@ def _masked(url: str) -> str:
 
 def _record_identity(item: dict) -> str:
     doi = str(item.get('doi') or '').lower().strip()
-    return doi or str(item.get('id_registro') or '').strip() or str(item.get('titulo') or '').strip()
+    return str(item.get('id_registro') or '').strip() or doi or str(item.get('titulo') or '').strip()
 
 
 def _fetch_pages(ns: dict, base: str, original: Any, query: str, cfg: dict, settings: dict) -> tuple[list, dict]:
@@ -240,6 +247,7 @@ def _fetch_pages(ns: dict, base: str, original: Any, query: str, cfg: dict, sett
     max_pages = settings['max_paginas']
     records: list[dict] = []
     seen: set[str] = set()
+    anonymous = 0
     count: int | None = None
     cursor: str | None = None
     warnings: list[str] = []
@@ -249,18 +257,20 @@ def _fetch_pages(ns: dict, base: str, original: Any, query: str, cfg: dict, sett
         remaining = limit - len(records)
         if remaining <= 0:
             break
-        # Tamanho constante mantém offsets corretos em PubMed/OpenAlex.
-        size = page_size
-        if base == 'pubmed' and page * page_size >= 10000:
+        size = min(page_size, remaining)
+        # OpenAlex calcula o deslocamento como (page - 1) * per_page.
+        if base == 'openalex' and records:
+            size = math.gcd(len(records), size)
+        if base == 'pubmed' and len(records) >= 10000:
             warnings.append('PubMed: ESearch limita acesso aos primeiros 10000 PMIDs; particione a consulta por data.')
             break
-        if base == 'openalex' and (page + 1) * page_size > 10000:
+        if base == 'openalex' and len(records) + size > 10000:
             warnings.append('OpenAlex: paginação page excederia 10000; consulte por recorte ou use cursor com API key.')
             break
         observation: dict[str, Any] = {}
-        page_cfg = {**cfg, 'per_base': size}
+        page_cfg = {**cfg, 'per_base': size, '__mppg_preservar_ocorrencias__': True}
         try:
-            with _paged_request(ns, base, page=page, size=size, cursor=cursor, observation=observation):
+            with _paged_request(ns, base, page=page, size=size, cursor=cursor, observation=observation, offset=len(records)):
                 page_records, provider_log = original(effective_query, page_cfg)
         except Exception as exc:
             if not pages:
@@ -272,33 +282,34 @@ def _fetch_pages(ns: dict, base: str, original: Any, query: str, cfg: dict, sett
             count = observation['total']
         next_cursor = observation.get('next_cursor')
         new_items = 0
-        for item in page_records:
+        for position, item in enumerate(page_records, 1):
+            # O bruto representa cada ocorrência recebida, inclusive colisões e
+            # páginas repetidas. A contagem única serve apenas à cobertura.
+            records.append({**item, 'pagina_busca': page + 1, 'posicao_pagina_busca': position})
             key = _record_identity(item)
-            if key and key in seen:
-                continue
-            if key:
+            if not key:
+                anonymous += 1
+            elif key not in seen:
                 seen.add(key)
-            if len(records) >= limit:
-                break
-            records.append(item)
-            new_items += 1
+                new_items += 1
+        unique_count = len(seen)
         if provider_log.get('status_detail'):
             warnings.append(str(provider_log['status_detail']))
         if not observation.get('consulta_paginada'):
             warnings.append('Endpoint esperado não foi interceptado: paginação não verificável.')
             break
-        if count is not None and len(records) >= count:
+        if count is not None and anonymous == 0 and unique_count == count:
             exhausted = True
             break
         if not page_records or len(page_records) < size:
-            exhausted = count is None or len(records) >= count
+            exhausted = count is not None and anonymous == 0 and unique_count == count
             if not exhausted:
                 warnings.append('Página menor que o solicitado, apesar de haver mais resultados conforme o total informado.')
             break
         if base in ('crossref', 'europe_pmc'):
             if not next_cursor or next_cursor == cursor:
                 # If total confirms more results, this is incomplete, not exhaustion.
-                exhausted = count is not None and len(records) >= count
+                exhausted = count is not None and anonymous == 0 and unique_count == count
                 if not exhausted:
                     warnings.append('Cursor ausente/repetido com resultados possivelmente restantes.')
                 break
@@ -307,18 +318,20 @@ def _fetch_pages(ns: dict, base: str, original: Any, query: str, cfg: dict, sett
             warnings.append('Página sem novos identificadores; interrompida para evitar loop.')
             break
     # The default if provider does not return total is unknown, never claim exhaustion
-    complete = exhausted and (count is None or len(records) >= count or len(page_records) < size)
-    truncated = (count is not None and len(records) < count) or (not complete)
+    complete = exhausted and anonymous == 0 and count is not None and len(seen) == count
+    if anonymous:
+        warnings.append(f'Ocorrências sem identidade: {anonymous}; unicidade e cobertura não comprovadas.')
+    truncated = (count is not None and unique_count < count) or (not complete)
     log = dict(provider_log) if pages else {'provider': base, 'retrieved': 0, 'error': 'sem páginas'}
     log.update({
-        'retrieved': len(records), 'query_original': query, 'query_effective': effective_query,
+        'retrieved': len(seen), 'ocorrencias_sem_identidade': anonymous, 'ocorrencias_recebidas': len(records), 'query_original': query, 'query_effective': effective_query,
         'source_total_available': count, 'pages_fetched': pages,
         'page_size': page_size, 'cap_per_query': limit,
         'coverage_exhausted': bool(complete), 'coverage_truncated': bool(truncated),
         'coverage_warnings': warnings,
     })
     CALLS.append({'fonte': base, 'consulta_original': query, 'consulta_efetiva': effective_query,
-                  'total_disponivel': count, 'recuperados': len(records), 'paginas': pages,
+                  'total_disponivel': count, 'recuperados': len(seen), 'ocorrencias_sem_identidade': anonymous, 'ocorrencias_recebidas': len(records), 'paginas': pages,
                   'limite': limit, 'esgotada': bool(complete), 'truncada': bool(truncated), 'avisos': warnings})
     return records, log
 
@@ -463,12 +476,44 @@ def install_hooks(ns: dict) -> None:
     legacy = {base: ns['_' + base] for base in LEGACY if callable(ns.get('_' + base))}
 
     def configured(cfg: dict) -> dict:
+        if "r13_bibliografia" in cfg and cfg.get("__mppg_r13_biblio_preflight__") is not True:
+            raise RuntimeError("R13_BIBLIOGRAFIA_STAGING_OFFLINE")
         config = original_config(cfg)
         search, settings = _search_settings(cfg)
+        coverage_r13 = _get_section(search, 'cobertura')
+        r13 = (_r13_openalex_module().settings(coverage_r13, None)
+               if 'openalex_cursor_r13' in coverage_r13 else None)
+        if r13 is not None:
+            settings['openalex_r13'] = r13
+        if 'scopus_offset_r13' in coverage_r13:
+            try:
+                from . import r13_scopus_offset
+            except ImportError:
+                import r13_scopus_offset
+            scopus_r13 = r13_scopus_offset.settings(coverage_r13)
+            if scopus_r13 is not None:
+                settings['scopus_r13'] = scopus_r13
+        if 'pubmed_pmid_r13' in coverage_r13:
+            try:
+                from . import r13_pubmed_pmid
+            except ImportError:
+                import r13_pubmed_pmid
+            pubmed_r13 = r13_pubmed_pmid.settings(coverage_r13)
+            if pubmed_r13 is not None:
+                settings['pubmed_r13'] = pubmed_r13
+        if 'crossref_cursor_r13' in coverage_r13:
+            try:
+                from . import r13_crossref_cursor
+            except ImportError:
+                import r13_crossref_cursor
+            crossref_r13 = r13_crossref_cursor.settings(coverage_r13)
+            if crossref_r13 is not None:
+                settings['crossref_r13'] = crossref_r13
         if not settings['habilitada']:
             return config
         config = dict(config)
         config['__mppg_cobertura__'] = settings
+        config['__mppg_rsl_origem__'] = cfg.get('__mppg_rsl_origem__') is True
         config['__mppg_variants__'] = _strategy_variants(cfg)
         return config
 
@@ -477,6 +522,26 @@ def install_hooks(ns: dict) -> None:
             settings = config.get('__mppg_cobertura__') if isinstance(config, dict) else None
             if not settings or not settings.get('habilitada'):
                 return original(query, config)
+            if base == 'openalex' and settings.get('openalex_r13'):
+                result, log = _r13_openalex_module().run(ns, query, config, settings, settings['openalex_r13'])
+                CALLS.append({'fonte': base, 'consulta_original': query, 'consulta_efetiva': log['query_effective'], 'total_disponivel': log['source_total_available'], 'recuperados': log['retrieved'], 'ocorrencias_sem_identidade': 0, 'ocorrencias_recebidas': len(result), 'paginas': log['pages_fetched'], 'limite': log['cap_per_query'], 'esgotada': log['coverage_exhausted'], 'truncada': log['coverage_truncated'], 'avisos': log['coverage_warnings'], 'terminal_r13': log['terminal_r13']})
+                return result, log
+            if base == 'pubmed' and settings.get('pubmed_r13'):
+                try:
+                    from . import r13_pubmed_pmid
+                except ImportError:
+                    import r13_pubmed_pmid
+                result, log = r13_pubmed_pmid.run(ns, query, config, settings, settings['pubmed_r13'])
+                CALLS.append({'fonte': base, 'consulta_original': query, 'consulta_efetiva': log['query_effective'], 'total_disponivel': log['source_total_available'], 'recuperados': log['retrieved'], 'ocorrencias_sem_identidade': 0, 'ocorrencias_recebidas': len(result), 'paginas': log['pages_fetched'], 'limite': log['cap_per_query'], 'esgotada': log['coverage_exhausted'], 'truncada': log['coverage_truncated'], 'avisos': log['coverage_warnings'], 'pmids_conciliados': log['pmids_conciliados'], 'pubmed_errors': log['pubmed_errors'], 'pubmed_warnings': log['pubmed_warnings'], 'query_translation': log['query_translation']})
+                return result, log
+            if base == 'crossref' and settings.get('crossref_r13'):
+                try:
+                    from . import r13_crossref_cursor
+                except ImportError:
+                    import r13_crossref_cursor
+                result, log = r13_crossref_cursor.run(ns, query, config, settings, settings['crossref_r13'])
+                CALLS.append({'fonte': base, 'consulta_original': query, 'consulta_efetiva': log['query_effective'], 'total_disponivel': log['source_total_available'], 'recuperados': log['retrieved'], 'ocorrencias_sem_identidade': 0, 'ocorrencias_recebidas': len(result), 'paginas': log['pages_fetched'], 'limite': log['cap_per_query'], 'esgotada': log['coverage_exhausted'], 'truncada': log['coverage_truncated'], 'avisos': log['coverage_warnings'], 'terminal_r13': log['terminal_r13'], 'query_field': log['query_field']})
+                return result, log
             return _fetch_pages(ns, base, original, query, config, settings)
         adapter.__name__ = f'_{base}'
         return adapter
@@ -502,6 +567,8 @@ def install_hooks(ns: dict) -> None:
 
     def run(*args: Any, **kwargs: Any) -> Any:
         cfg = args[0] if args else (kwargs.get('cfg') or kwargs.get('config'))
+        if isinstance(cfg, dict) and "r13_bibliografia" in cfg:
+            raise RuntimeError("R13_BIBLIOGRAFIA_STAGING_OFFLINE")
         enabled = isinstance(cfg, dict) and _search_settings(cfg)[1]['habilitada']
         if not enabled:
             return original_run(*args, **kwargs)

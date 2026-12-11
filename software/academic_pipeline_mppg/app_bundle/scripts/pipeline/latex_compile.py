@@ -78,6 +78,9 @@ def run_compile_sequence(
     academic_writing: Path | None = None,
     latex_extra_path: Path | None = None,
     pdf_engine: str = "lualatex",
+    *,
+    allow_shell_escape: bool = True,
+    required_bib_style: str | None = None,
 ) -> Path:
     """Exporta ORG para PDF via Emacs batch + LaTeX/Biber.
 
@@ -107,7 +110,14 @@ def run_compile_sequence(
     if academic_writing and not academic_writing.exists():
         print(f"AVISO: academic-writing.el não encontrado: {academic_writing}")
 
-    latex_cmd = f"{engine} -interaction nonstopmode -shell-escape -output-directory %o %f"
+    shell_flag = "-shell-escape" if allow_shell_escape else "-no-shell-escape"
+    latex_cmd = f"{engine} -interaction nonstopmode {shell_flag} -output-directory %o %f"
+    babel_guard = "" if allow_shell_escape else "(setq org-export-use-babel nil)"
+    export_call = "(org-latex-export-to-latex)" if required_bib_style else "(org-latex-export-to-pdf)"
+    if required_bib_style and any(org_path.with_suffix(suffix).exists() for suffix in (".tex", ".pdf", ".compilacao.log")):
+        raise ValueError("Prévia estrita exige saída nova")
+    if required_bib_style and allow_shell_escape:
+        raise ValueError("Exportação bibliográfica estrita exige shell-escape desativado")
     elisp.write_text(f'''
 (require 'org)
 (require 'ox-latex)
@@ -118,9 +128,10 @@ def run_compile_sequence(
 ;; O pipeline usa citações LaTeX diretas (\\parencite/\\textcite) e injeta BibLaTeX via LATEX_HEADER.
 (setq org-cite-export-processors '((latex biblatex) (t basic)))
 (setq org-confirm-babel-evaluate nil)
+{babel_guard}
 (setq org-latex-pdf-process '("{latex_cmd}" "biber %b" "{latex_cmd}" "{latex_cmd}"))
 (find-file "{org_path}")
-(org-latex-export-to-pdf)
+{export_call}
 ''', encoding="utf-8")
 
     proc = subprocess.run([emacs, "--batch", "-l", str(elisp)], cwd=str(org_path.parent), text=True, capture_output=True, env=env)
@@ -128,6 +139,23 @@ def run_compile_sequence(
         err = org_path.with_name(org_path.stem + "_pdf_erro.txt")
         err.write_text(proc.stdout + "\n\nSTDERR:\n" + proc.stderr, encoding="utf-8")
         raise RuntimeError(f"Falha ao exportar PDF. Log: {err}")
+    if required_bib_style:
+        from app_bundle.scripts.pipeline.bibliography_style import reconcile
+        import json
+        tex = org_path.with_suffix(".tex")
+        corrected, proof = reconcile(org_path.read_text(encoding="utf-8"), tex.read_text(encoding="utf-8"), required_bib_style, restore=True)
+        tex.write_text(corrected, encoding="utf-8")
+        tex.with_suffix(".estilo.json").write_text(json.dumps(proof, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Compile only after validating the exact preamble. No second Org export.
+        commands = [[engine, "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", tex.name], ["biber", tex.stem]]
+        commands += [commands[0], commands[0]]
+        with tex.with_suffix(".compilacao.log").open("x", encoding="utf-8") as log:
+            for command in commands:
+                subprocess.run(command, cwd=tex.parent, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+        final_log = tex.with_suffix(".log").read_text(encoding="utf-8", errors="replace")
+        if re.search(r"(?:Citation .* undefined|There were undefined references|Please \(re\)run Biber)", final_log, re.I):
+            raise RuntimeError("Citações ou referências não resolvidas após compilação")
+        reconcile(org_path.read_text(encoding="utf-8"), tex.read_text(encoding="utf-8"), required_bib_style)
     pdf = org_path.with_suffix(".pdf")
     if not pdf.exists():
         raise RuntimeError(f"PDF não foi criado: {pdf}")

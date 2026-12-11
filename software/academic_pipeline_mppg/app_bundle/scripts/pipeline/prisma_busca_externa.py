@@ -16,6 +16,8 @@ else:
     import safe_bibliographic_http as safe_http
 
 import csv
+import hashlib
+from copy import deepcopy
 import json
 import os
 import re
@@ -369,6 +371,14 @@ class ProviderUnavailableError(RuntimeError):
         self.provider = provider
 
 
+class AllProvidersFailedError(RuntimeError):
+    """Falha total com os diagnósticos por fonte disponíveis ao consumidor."""
+
+    def __init__(self, message: str, fontes: list[dict[str, Any]]) -> None:
+        super().__init__(message)
+        self.fontes = fontes
+
+
 class BibliographicRequestError(RuntimeError):
     """Falha classificável sem detalhes recebidos da fronteira remota."""
 
@@ -486,7 +496,7 @@ def _request_json(
 
 def _record(source: str, source_id: Any, *, title: Any = "", authors: Any = "", year: Any = "", venue: Any = "", doi: Any = "", url: Any = "", abstract: Any = "", pdf: Any = "", citations: Any = None, kind: Any = "") -> dict[str, Any]:
     return {
-        "id_registro": f"{source}:{source_id}",
+        "id_registro": f"{source}:{source_id}" if str(source_id or "").strip() else "",
         "titulo": re.sub(r"\s+", " ", str(title or "")).strip(),
         "autores": _authors(authors),
         "ano": str(year or "").strip(),
@@ -500,6 +510,21 @@ def _record(source: str, source_id: Any, *, title: Any = "", authors: Any = "", 
         "citacoes": _int(citations),
         "tipo_publicacao": str(kind or "").strip(),
     }
+
+
+def _preserve_source(config: dict, record: dict, original: Any, *, formato: str = "json") -> dict:
+    """Keep provider data separate from normalized fields in opt-in RSL.
+
+    JSON is the original decoded result, not a claim of byte-identical HTTP.
+    XML is serialized at the record level, preserving element content.
+    IDs in this envelope originate from the provider, never page positions.
+    """
+    if not config.get("__mppg_rsl_origem__"):
+        return record
+    data = {"provedor": record["fontes"][0], "formato": formato,
+            "dado": deepcopy(original), "id_bibliografico_nativo": record["id_registro"]}
+    data["sha256"] = hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+    return {**record, "origem_provedor": data}
 
 
 def _env(name: str) -> str:
@@ -904,7 +929,7 @@ def _crossref(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]],
         venues = item.get("container-title") or []
         dates = (item.get("published-print") or item.get("published-online") or item.get("issued") or {}).get("date-parts") or []
         year = dates[0][0] if dates and isinstance(dates[0], list) and dates[0] else ""
-        records.append(_record("crossref", item.get("DOI") or idx, title=titles[0] if titles else "", authors=item.get("author"), year=year, venue=venues[0] if venues else "", doi=item.get("DOI"), url=item.get("URL"), abstract=item.get("abstract"), kind=item.get("type")))
+        records.append(_preserve_source(config, _record("crossref", item.get("DOI") or ("" if config.get("__mppg_preservar_ocorrencias__") else idx), title=titles[0] if titles else "", authors=item.get("author"), year=year, venue=venues[0] if venues else "", doi=item.get("DOI"), url=item.get("URL"), abstract=item.get("abstract"), kind=item.get("type")), item))
     return records, {"provider": "crossref", "url": _safe_url(url), "retrieved": len(records), "error": ""}
 
 
@@ -933,7 +958,7 @@ def _openalex(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]],
             name = str((item_author.get("author") or {}).get("display_name") or "").strip()
             if name:
                 authors.append(name)
-        records.append(_record("openalex", item.get("id") or idx, title=item.get("title"), authors="; ".join(authors), year=item.get("publication_year"), venue=source.get("display_name"), doi=item.get("doi"), url=item.get("doi") or item.get("id"), abstract=_openalex_abstract(item.get("abstract_inverted_index")), pdf=loc.get("pdf_url") or open_access.get("oa_url"), citations=item.get("cited_by_count"), kind=item.get("type")))
+        records.append(_preserve_source(config, _record("openalex", item.get("id") or ("" if config.get("__mppg_preservar_ocorrencias__") else idx), title=item.get("title"), authors="; ".join(authors), year=item.get("publication_year"), venue=source.get("display_name"), doi=item.get("doi"), url=item.get("doi") or item.get("id"), abstract=_openalex_abstract(item.get("abstract_inverted_index")), pdf=loc.get("pdf_url") or open_access.get("oa_url"), citations=item.get("cited_by_count"), kind=item.get("type")), item))
     return records, {"provider": "openalex", "url": _safe_url(url), "retrieved": len(records), "error": ""}
 
 
@@ -964,7 +989,7 @@ def _semantic_scholar(query: str, config: dict[str, Any]) -> tuple[list[dict[str
     for idx, item in enumerate(items, 1):
         identifiers = item.get("externalIds") or {}
         oa = item.get("openAccessPdf") or {}
-        records.append(_record("semantic_scholar", item.get("paperId") or idx, title=item.get("title"), authors=item.get("authors"), year=item.get("year"), venue=item.get("venue"), doi=identifiers.get("DOI"), url=item.get("url"), abstract=item.get("abstract"), pdf=oa.get("url"), citations=item.get("citationCount"), kind="; ".join(_list(item.get("publicationTypes")))))
+        records.append(_preserve_source(config, _record("semantic_scholar", item.get("paperId") or ("" if config.get("__mppg_rsl_origem__") else idx), title=item.get("title"), authors=item.get("authors"), year=item.get("year"), venue=item.get("venue"), doi=identifiers.get("DOI"), url=item.get("url"), abstract=item.get("abstract"), pdf=oa.get("url"), citations=item.get("citationCount"), kind="; ".join(_list(item.get("publicationTypes")))), item))
     return records, {
         "provider": "semantic_scholar",
         "url": _safe_url(url),
@@ -1007,7 +1032,9 @@ def _scopus(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], d
     if _env("SCOPUS_INSTTOKEN"):
         headers["X-ELS-Insttoken"] = _env("SCOPUS_INSTTOKEN")
     entries = ((_request_json(url, headers=headers) or {}).get("search-results") or {}).get("entry") or []
-    records = [_record("scopus", item.get("dc:identifier") or idx, title=item.get("dc:title"), authors=item.get("dc:creator"), year=str(item.get("prism:coverDate") or "")[:4], venue=item.get("prism:publicationName"), doi=item.get("prism:doi"), url=item.get("prism:url"), citations=item.get("citedby-count"), kind=item.get("subtypeDescription")) for idx, item in enumerate(entries, 1)]
+    if config.get("__mppg_rsl_origem__") and any(not isinstance(item, dict) for item in entries):
+        raise ValueError("Entrada Scopus não é objeto; consulta não comprovada")
+    records = [_preserve_source(config, _record("scopus", item.get("dc:identifier") or "", title=item.get("dc:title"), authors=item.get("dc:creator"), year=str(item.get("prism:coverDate") or "")[:4], venue=item.get("prism:publicationName"), doi=item.get("prism:doi"), url=item.get("prism:url"), citations=item.get("citedby-count"), kind=item.get("subtypeDescription")), item) for item in entries if isinstance(item, dict)]
     return records, {"provider": "scopus", "url": _safe_url(url), "retrieved": len(records), "error": ""}
 
 
@@ -1035,7 +1062,7 @@ def _wos(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], dict
         doi = identifiers.get("doi") if isinstance(identifiers, dict) else item.get("doi")
         year = source.get("publishYear") or source.get("year") or item.get("year")
         venue = source.get("title") or item.get("sourceTitle") or item.get("journal")
-        records.append(_record("wos", item.get("uid") or item.get("id") or idx, title=item.get("title"), authors=authors, year=year, venue=venue, doi=doi, url=item.get("url") or item.get("links", {}).get("record"), abstract=item.get("abstract"), citations=item.get("timesCited"), kind=item.get("documentType")))
+        records.append(_preserve_source(config, _record("wos", item.get("uid") or item.get("id") or ("" if config.get("__mppg_preservar_ocorrencias__") else idx), title=item.get("title"), authors=authors, year=year, venue=venue, doi=doi, url=item.get("url") or item.get("links", {}).get("record"), abstract=item.get("abstract"), citations=item.get("timesCited"), kind=item.get("documentType")), item))
     return records, {"provider": "wos", "url": _safe_url(url), "retrieved": len(records), "error": ""}
 
 
@@ -1072,8 +1099,18 @@ def _pubmed(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], d
     ncbi_wait(bool(_env("NCBI_API_KEY")))
     payload = _request_json(summary_url) or {}
     summary = payload.get("result") or {}
+    efetch_original = {}
+    def capture_efetch(url, **kwargs):
+        text = _request_text(url, **kwargs)
+        if config.get("__mppg_rsl_origem__"):
+            tree = ET.fromstring(text)
+            for node in list(tree.iter("PubmedArticle")) + list(tree.iter("PubmedBookArticle")):
+                pmid = (node.findtext("./MedlineCitation/PMID") or node.findtext("./BookDocument/PMID") or "").strip()
+                if pmid:
+                    efetch_original.setdefault(pmid, []).append(ET.tostring(node, encoding="unicode"))
+        return text
     abstracts, efetch_warnings = fetch_pubmed_abstracts(
-        ids, request_text=_request_text, email=email, api_key=_env("NCBI_API_KEY")
+        ids, request_text=capture_efetch if config.get("__mppg_rsl_origem__") else _request_text, email=email, api_key=_env("NCBI_API_KEY")
     )
     records: list[dict[str, Any]] = []
     for idx, uid in enumerate(ids, 1):
@@ -1083,7 +1120,7 @@ def _pubmed(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], d
         authors = item.get("authors") or []
         pubdate = str(item.get("pubdate") or item.get("sortpubdate") or "")
         year_match = re.search(r"\b(19|20)\d{2}\b", pubdate)
-        records.append(_record("pubmed", uid, title=item.get("title"), authors=authors, year=year_match.group(0) if year_match else "", venue=item.get("fulljournalname") or item.get("source"), doi=doi, url=f"https://pubmed.ncbi.nlm.nih.gov/{uid}/", abstract=abstracts.get(uid, ""), kind=item.get("pubtype")))
+        records.append(_preserve_source(config, _record("pubmed", uid, title=item.get("title"), authors=authors, year=year_match.group(0) if year_match else "", venue=item.get("fulljournalname") or item.get("source"), doi=doi, url=f"https://pubmed.ncbi.nlm.nih.gov/{uid}/", abstract=abstracts.get(uid, ""), kind=item.get("pubtype")), {"esearch_id": uid, "esummary": summary.get(uid), "efetch_xml": efetch_original.get(uid, [])}, formato="pubmed_json_xml"))
     return records, {"provider": "pubmed", "url": _safe_url(search_url), "retrieved": len(records), "error": "", "status_detail": "; ".join(efetch_warnings)}
 
 
@@ -1103,7 +1140,7 @@ def _europe_pmc(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]
             if isinstance(candidate, dict) and candidate.get("documentStyle") in {"pdf", "PDF"}:
                 pdf = str(candidate.get("url") or "")
                 break
-        records.append(_record("europe_pmc", item.get("id") or item.get("pmid") or item.get("pmcid") or idx, title=item.get("title"), authors=item.get("authorString"), year=item.get("pubYear"), venue=item.get("journalTitle"), doi=item.get("doi"), url=item.get("doi") and f"https://doi.org/{item.get('doi')}" or item.get("fullTextUrl"), abstract=item.get("abstractText"), pdf=pdf, citations=item.get("citedByCount"), kind=item.get("pubType")))
+        records.append(_preserve_source(config, _record("europe_pmc", item.get("id") or item.get("pmid") or item.get("pmcid") or ("" if config.get("__mppg_preservar_ocorrencias__") else idx), title=item.get("title"), authors=item.get("authorString"), year=item.get("pubYear"), venue=item.get("journalTitle"), doi=item.get("doi"), url=item.get("doi") and f"https://doi.org/{item.get('doi')}" or item.get("fullTextUrl"), abstract=item.get("abstractText"), pdf=pdf, citations=item.get("citedByCount"), kind=item.get("pubType")), item))
     return records, {"provider": "europe_pmc", "url": _safe_url(url), "retrieved": len(records), "error": ""}
 
 
@@ -1168,8 +1205,8 @@ def _scielo(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], d
             description = _xml_text(item, "description", "abstract", "resumo")
             creator = _xml_text(item, "creator", "author", "autor")
             date = _xml_text(item, "pubDate", "date", "year", "ano")
-            doi_match = re.search(r"10\.\d{4,9}/[-._;()/:a-z0-9]+", raw if not link else link + " " + description, flags=re.I)
-            records.append(_record("scielo", idx, title=title, authors=creator, year=(re.search(r"\b(19|20)\d{2}\b", date) or [""])[0], url=link, abstract=description, doi=doi_match.group(0) if doi_match else "", kind="article"))
+            doi_match = re.search(r"10\.\d{4,9}/[-._;()/:a-z0-9]+", (link + " " + description) if config.get("__mppg_preservar_ocorrencias__") else (raw if not link else link + " " + description), flags=re.I)
+            records.append(_preserve_source(config, _record("scielo", (_xml_text(item, "id", "identifier", "guid") or link) if config.get("__mppg_rsl_origem__") else idx, title=title, authors=creator, year=(re.search(r"\b(19|20)\d{2}\b", date) or [""])[0], url=link, abstract=description, doi=doi_match.group(0) if doi_match else "", kind="article"), ET.tostring(item, encoding="unicode"), formato="xml_elemento"))
     except ET.ParseError:
         # Fallback conservador para resposta HTML/sumário não XML: não tenta
         # inventar metadados; comunica a incompatibilidade de formato.
@@ -1257,7 +1294,7 @@ def _core(query: str, config: dict[str, Any]) -> tuple[list[dict[str, Any]], dic
     for idx, item in enumerate(items, 1):
         authors = item.get("authors") or item.get("authorsString") or []
         doi = item.get("doi") or item.get("identifiers", {}).get("doi") if isinstance(item.get("identifiers"), dict) else item.get("doi")
-        records.append(_record("core", item.get("id") or idx, title=item.get("title"), authors=authors, year=item.get("publishedDate") or item.get("yearPublished"), venue=item.get("journals") or item.get("publisher"), doi=doi, url=item.get("downloadUrl") or item.get("sourceFulltextUrls") or item.get("url"), abstract=item.get("abstract"), pdf=item.get("downloadUrl"), citations=item.get("citedByCount"), kind=item.get("documentType")))
+        records.append(_preserve_source(config, _record("core", item.get("id") or ("" if config.get("__mppg_rsl_origem__") else idx), title=item.get("title"), authors=authors, year=item.get("publishedDate") or item.get("yearPublished"), venue=item.get("journals") or item.get("publisher"), doi=doi, url=item.get("downloadUrl") or item.get("sourceFulltextUrls") or item.get("url"), abstract=item.get("abstract"), pdf=item.get("downloadUrl"), citations=item.get("citedByCount"), kind=item.get("documentType")), item))
     return records, {
         "provider": "core",
         "url": _safe_url(url),
@@ -1952,10 +1989,17 @@ def run_external_prisma_search(
             f"{item['provider']}: {item.get('error') or item.get('status_detail') or item.get('status') or 'sem detalhe'}"
             for item in logs
         )
-        raise RuntimeError("Nenhuma fonte bibliográfica respondeu com sucesso. " + errors)
+        raise AllProvidersFailedError("Nenhuma fonte bibliográfica respondeu com sucesso. " + errors, logs)
     if progress:
         progress("Deduplicando registros por DOI e título normalizado")
-    deduplicated, removed = _deduplicate(raw)
+    # A consolidação e a triagem modificam registros; o bruto deve conservar
+    # os metadados de cada ocorrência recebida.
+    from copy import deepcopy
+    work_rows = deepcopy(raw)
+    if config.get("__mppg_rsl_origem__"):
+        for row in work_rows:
+            row.pop("origem_provedor", None)
+    deduplicated, removed = _deduplicate(work_rows)
     for item in deduplicated:
         item["pontuacao_relevancia"] = _score(item, config["keywords"])
     if config.get("ai_screen_enabled") and progress:

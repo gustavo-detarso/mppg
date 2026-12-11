@@ -4414,8 +4414,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-clear", action="store_true", help="Não limpa a tela entre as etapas do wizard")
     parser.add_argument("--tui-theme", choices=["", "fgv"], default="", help="Usa diálogos visuais prompt_toolkit com paleta FGV")
     parser.add_argument("--planejamento-cientifico", action="store_true", help="Após o wizard, coletar planejamento científico para perfil de pesquisa")
+    parser.add_argument("--configurar-r13", action="store_true", help="Criar cópia opt-in de TOML legado, sem autorizar API")
+    parser.add_argument("--configurar-bibliografia-r13", action="store_true", help="Cópia bibliográfica R13 para staging offline")
     args = parser.parse_args(argv)
     set_tui_theme(args.tui_theme)
+    if args.configurar_bibliografia_r13:
+        if args.configurar_r13 or args.profile or args.project_name or args.project_dir or args.planejamento_cientifico or args.list_profiles:
+            parser.error("--configurar-bibliografia-r13 é um fluxo independente")
+        from academic_pipeline.r13_bibliographic_interface import collect
+        try:
+            print(json.dumps(collect(ask), ensure_ascii=False, indent=2))
+        except (ValueError, OSError, RuntimeError) as exc:
+            print("Configuração bibliográfica recusada: " + type(exc).__name__, file=sys.stderr)
+            return 2
+        return 0
+    if args.configurar_r13:
+        if args.profile or args.project_name or args.project_dir or args.planejamento_cientifico or args.list_profiles:
+            parser.error("--configurar-r13 é um fluxo independente de migração não destrutiva")
+        from academic_pipeline.r13_interface import collect
+        try:
+            print(json.dumps(collect(ask), ensure_ascii=False, indent=2))
+        except (ValueError, OSError) as exc:
+            print("R13 configuração recusada: " + str(exc), file=sys.stderr)
+            return 2
+        return 0
     if args.list_profiles:
         print_profiles()
         return 0

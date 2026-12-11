@@ -1,4 +1,4 @@
-"""Orçamento opt-in do fluxo científico. Valores inteiros em microdólares (USD).
+"""Candidato R13-E.3: orçamento v1/v2, limites globais opcionais em v2. Valores inteiros em microdólares (USD).
 Reservas conservadoras locais, não garantia de faturamento do provedor.
 """
 from __future__ import annotations
@@ -39,12 +39,16 @@ def load_policy(path, expected=None):
     need(expected is None or h==expected,'Política de orçamento alterada')
     p=json.loads(raw)
     need(isinstance(p,dict) and set(p)==FIELDS,'Campos de orçamento inválidos')
-    need(type(p['versao']) is int and p['versao']==1,'Versão de orçamento inválida')
+    need(type(p['versao']) is int and p['versao'] in (1,2),'Versão de orçamento inválida')
     need(isinstance(p['modelo'],str) and bool(p['modelo'].strip()),'Modelo obrigatório')
     for k in FIELDS-{'versao','modelo'}:
+        if p['versao']==2 and k in {'limite_tokens','limite_micro_usd','limite_chamadas'} and p[k] is None: continue
         need(integer(p[k],1),'Limite/tarifa inteira positiva obrigatória: '+k)
-    need(p['max_completion_tokens']<=p['limite_tokens'],'Limite de saída maior que orçamento total')
+    need(p['limite_tokens'] is None or p['max_completion_tokens']<=p['limite_tokens'],'Limite de saída maior que orçamento total')
     return p,h
+
+def remaining(limit, used):
+    return None if limit is None else max(0,limit-used)
 
 def cost(p, inp, out):
     return (inp*p['entrada_micro_usd_por_milhao']+out*p['saida_micro_usd_por_milhao']+999999)//1000000
@@ -122,7 +126,7 @@ class Ledger:
             violations+=int(r.get('excedeu_reserva',False))
             s=by_stage.setdefault(r['stage'],{'chamadas':0,'tokens_comprometidos':0,'micro_usd_comprometidos':0})
             s['chamadas']+=1;s['tokens_comprometidos']+=i+o;s['micro_usd_comprometidos']+=c
-        return {'chamadas':len(rows),'input_confirmado':actual_in,'output_confirmado':actual_out,'micro_usd_estimados_confirmados':actual_money,'tokens_comprometidos':inp+out,'micro_usd_comprometidos':money,'pendentes':pending,'reservas_excedidas':violations,'tokens_restantes':max(0,self.policy['limite_tokens']-inp-out),'micro_usd_restantes':max(0,self.policy['limite_micro_usd']-money),'por_etapa':by_stage}
+        return {'chamadas':len(rows),'input_confirmado':actual_in,'output_confirmado':actual_out,'micro_usd_estimados_confirmados':actual_money,'tokens_comprometidos':inp+out,'micro_usd_comprometidos':money,'pendentes':pending,'reservas_excedidas':violations,'tokens_restantes':remaining(self.policy['limite_tokens'],inp+out),'micro_usd_restantes':remaining(self.policy['limite_micro_usd'],money),'por_etapa':by_stage}
 
     def status(self):
         # Leitura atômica, sem criação de diretórios/locks.
@@ -132,20 +136,23 @@ class Ledger:
             b=self._empty()
         return {'policy_sha256':self.sha,'ledger_body_sha256':digest(canonical(b)),'politica':self.policy,**self.totals(b),'chamadas_pendentes':[{'id':r['id'],'stage':r['stage'],'started':r['started'],'reserve_input':r['reserve_input'],'reserve_output':r['reserve_output']} for r in b['calls'] if r['status']=='pendente']}
 
-    def reserve(self,stage,kwargs):
+    def reserve(self,stage,kwargs,*,expected_body_sha=None):
         need(stage in STAGES,'Etapa fora do escopo')
         need(kwargs.get('model')==self.policy['modelo'],'Modelo não autorizado pelo orçamento')
         need('max_tokens' not in kwargs,'max_tokens legado não suportado neste contrato')
         limit=kwargs.get('max_completion_tokens',self.policy['max_completion_tokens'])
         need(integer(limit,1),'Limite de saída inválido')
+        if self.policy['versao']==2:
+            need(limit<=self.policy['max_completion_tokens'],'Saída solicitada excede capacidade configurada; replanejar sem truncar')
         kwargs['max_completion_tokens']=min(limit,self.policy['max_completion_tokens'])
         i,o=estimate(kwargs),kwargs['max_completion_tokens']
         with self.transaction() as b:
+            need(expected_body_sha is None or digest(canonical(b))==expected_body_sha,'Ledger mudou antes da reserva')
             t=self.totals(b)
             need(not t['pendentes'] and not t['reservas_excedidas'],'Consumo indeterminado ou reserva excedida; revisão explícita necessária')
-            need(t['chamadas']<self.policy['limite_chamadas'],'Limite de chamadas atingido')
-            need(i+o<=t['tokens_restantes'],'Orçamento de tokens insuficiente para reserva')
-            need(cost(self.policy,i,o)<=t['micro_usd_restantes'],'Orçamento monetário insuficiente para reserva')
+            need(self.policy['limite_chamadas'] is None or t['chamadas']<self.policy['limite_chamadas'],'Limite de chamadas atingido')
+            need(t['tokens_restantes'] is None or i+o<=t['tokens_restantes'],'Orçamento de tokens insuficiente para reserva')
+            need(t['micro_usd_restantes'] is None or cost(self.policy,i,o)<=t['micro_usd_restantes'],'Orçamento monetário insuficiente para reserva')
             key=uuid.uuid4().hex
             b['calls'].append({'id':key,'stage':stage,'status':'pendente','started':now(),'model':kwargs['model'],'request_sha256':digest(canonical(kwargs)),'reserve_input':i,'reserve_output':o})
             atomic(self.path,b)

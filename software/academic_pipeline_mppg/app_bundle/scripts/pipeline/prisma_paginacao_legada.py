@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from hashlib import sha256
+import math
 import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -67,19 +68,19 @@ def _meta(base: str, payload: Any) -> int | None:
     return None
 
 
-def _rewrite(url: str, base: str, page: int, size: int) -> str:
+def _rewrite(url: str, base: str, page: int, size: int, offset: int | None = None) -> str:
     parts = urlsplit(url)
     pairs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
              if k not in ("start", "page", "from", "count", "limit", "db")]
     if base == "scopus":
-        pairs.extend((("start", str(page * size)), ("count", str(size))))
+        pairs.extend((("start", str(page * size if offset is None else offset)), ("count", str(size))))
     elif base == "wos":
-        pairs.extend((("db", "WOS"), ("page", str(page + 1)), ("limit", str(size))))
+        pairs.extend((("db", "WOS"), ("page", str(page + 1 if offset is None else offset // size + 1)), ("limit", str(size))))
     elif base == "scielo":
         # Sem restrições antecipadas à coleção brasileira e ao tipo artigo.
         pairs = [(k, v) for k, v in pairs
                  if k not in ("filter[in][]", "filter[type][]")]
-        pairs.extend((("from", str(page * size)), ("page", str(page + 1)),
+        pairs.extend((("from", str(page * size if offset is None else offset)), ("page", str(page + 1)),
                       ("count", str(size))))
     else:
         raise ValueError("Fonte sem paginação habilitada.")
@@ -105,14 +106,14 @@ def _matches(url: str, base: str) -> bool:
 
 
 @contextmanager
-def _page_request(ns: dict, base: str, page: int, size: int, observation: dict):
+def _page_request(ns: dict, base: str, page: int, size: int, observation: dict, offset: int | None = None):
     name = "_request_text" if base == "scielo" else "_request_json"
     original = ns[name]
 
     def intercept(url: str, *args: Any, **kwargs: Any):
         if not _matches(url, base):
             return original(url, *args, **kwargs)
-        effective = _rewrite(url, base, page, size)
+        effective = _rewrite(url, base, page, size, offset)
         observation["intercepted"] = True
         observation["query_url"] = _safe_log_url(effective)
         if base == "wos":
@@ -157,6 +158,7 @@ def _pages(ns: dict, base: str, query: str, config: dict, original, calls: list)
         raise ValueError("Limites de paginação inválidos.")
 
     seen: set[str] = set()
+    anonymous = 0
     records: list[dict] = []
     warnings: list[str] = []
     total: int | None = None
@@ -170,16 +172,22 @@ def _pages(ns: dict, base: str, query: str, config: dict, original, calls: list)
         if base == "scopus" and (page + 1) * size > 5000:
             warnings.append("Scopus: limite de 5000 registros com paginação por offset; necessário cursor ou particionamento.")
             break
+        remaining = limit - len(records)
+        request_size = min(size, remaining)
+        # WoS usa página e tamanho, sem offset: mantenha o deslocamento alinhado.
+        if base == "wos" and records:
+            request_size = math.gcd(len(records), request_size)
         page_cfg = dict(config)
         page_cfg.pop("__mppg_cobertura__", None)
-        page_cfg["per_base"] = size
+        page_cfg["per_base"] = request_size
+        page_cfg["__mppg_preservar_ocorrencias__"] = True
         if base == "scopus":
-            page_cfg["scopus_per_query"] = size
+            page_cfg["scopus_per_query"] = request_size
         observation: dict = {}
         if page:
             time.sleep(0.50)
         try:
-            with _page_request(ns, base, page, size, observation):
+            with _page_request(ns, base, page, request_size, observation, len(records)):
                 page_rows, last_log = original(effective, page_cfg)
         except Exception as exc:
             # Um bloqueio anti-automacao precisa interromper a FONTE inteira;
@@ -206,38 +214,36 @@ def _pages(ns: dict, base: str, query: str, config: dict, original, calls: list)
             if not isinstance(row, dict):
                 continue
             item = dict(row)
-            if base == "scielo":
+            if base == "scielo" and not config.get("__mppg_rsl_origem__"):
                 # O parser original numera cada página a partir de 1.
                 # Evita IDs artificiais repetidos entre páginas.
+                title = str(item.get("titulo") or "").strip()
                 identity_seed = (str(item.get("doi") or "").strip()
                                  or str(item.get("url") or "").strip()
-                                 or (str(item.get("titulo") or "").strip() + "|" +
-                                     str(item.get("ano") or "").strip()).strip("|")
-                                 or f"{effective}|{page}|{idx}")
-                item["id_registro"] = "scielo:" + sha256(
+                                 or (title + "|" + str(item.get("ano") or "").strip() if title else ""))
+                item["id_registro"] = ("scielo:" + sha256(
                     identity_seed.encode("utf-8")
-                ).hexdigest()[:24]
+                ).hexdigest()[:24] if identity_seed else "")
             key = _identity(item, base)
-            if key and key in seen:
-                continue
-            if key:
+            if not key:
+                anonymous += 1
+            elif key not in seen:
                 seen.add(key)
-            if len(records) >= limit:
-                break
-            records.append(item)
-            count_new += 1
-        if total is not None and len(records) >= total:
+                count_new += 1
+            records.append({**item, "pagina_busca": page + 1, "posicao_pagina_busca": idx})
+        unique_count = len(seen)
+        if total is not None and anonymous == 0 and unique_count == total:
             complete = True
             break
         if not page_rows:
-            if total == 0:
+            if total == 0 and not records:
                 complete = True
             elif total is None:
                 warnings.append("Total não informado; esgotamento não comprovado.")
             else:
                 warnings.append("Página vazia antes de recuperar o total informado.")
             break
-        if len(page_rows) < size:
+        if len(page_rows) < request_size:
             if total is None:
                 warnings.append("Página parcial sem total informado; esgotamento não comprovado.")
             else:
@@ -247,17 +253,21 @@ def _pages(ns: dict, base: str, query: str, config: dict, original, calls: list)
             warnings.append("Página sem novos identificadores; interrompida.")
             break
 
+    if anonymous:
+        complete = False
+        warnings.append(f"Ocorrências sem identidade: {anonymous}; unicidade e cobertura não comprovadas.")
     if not complete:
         if total is None:
             warnings.append("Cobertura não demonstrada: provedor não informou total verificável.")
-        elif len(records) < total:
+        elif len(seen) < total:
             warnings.append("Cobertura truncada: recuperados menos registros que o total do provedor.")
 
     log = dict(last_log)
     if observation.get("query_url"):
         # Chave Scopus/WoS trafega exclusivamente em cabeçalho.
         log["url"] = observation["query_url"]
-    log.update({"provider": base, "retrieved": len(records),
+    log.update({"provider": base, "retrieved": len(seen),
+                "ocorrencias_sem_identidade": anonymous, "ocorrencias_recebidas": len(records),
                 "query_original": query, "query_effective": effective,
                 "source_total_available": total, "pages_fetched": page_count,
                 "page_size": size, "cap_per_query": limit,
@@ -265,7 +275,7 @@ def _pages(ns: dict, base: str, query: str, config: dict, original, calls: list)
                 "coverage_warnings": list(dict.fromkeys(warnings))})
     calls.append({"fonte": base, "consulta_original": query,
                   "consulta_efetiva": effective, "total_disponivel": total,
-                  "recuperados": len(records), "paginas": page_count,
+                  "recuperados": len(seen), "ocorrencias_sem_identidade": anonymous, "ocorrencias_recebidas": len(records), "paginas": page_count,
                   "limite": limit, "esgotada": complete,
                   "truncada": not complete, "avisos": log["coverage_warnings"]})
     return records, log
@@ -291,6 +301,14 @@ def install_hooks(ns: dict) -> None:
             settings = config.get("__mppg_cobertura__") if isinstance(config, dict) else None
             if not settings or not settings.get("habilitada"):
                 return _old(query, config)
+            if _base == "scopus" and settings.get("scopus_r13"):
+                try:
+                    from . import r13_scopus_offset
+                except ImportError:
+                    import r13_scopus_offset
+                result, log = r13_scopus_offset.run(ns, query, config, settings, settings['scopus_r13'])
+                calls.append({'fonte': _base, 'consulta_original': query, 'consulta_efetiva': log['query_effective'], 'total_disponivel': log['source_total_available'], 'recuperados': log['retrieved'], 'ocorrencias_sem_identidade': 0, 'ocorrencias_recebidas': len(result), 'paginas': log['pages_fetched'], 'limite': log['cap_per_query'], 'esgotada': log['coverage_exhausted'], 'truncada': log['coverage_truncated'], 'avisos': log['coverage_warnings'], 'particoes_r13': log['particoes_r13'], 'ids_distintos': log['ids_distintos']})
+                return result, log
             return _pages(ns, _base, query, config, _old, calls)
 
         wrap.__name__ = "_" + base

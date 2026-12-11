@@ -1299,6 +1299,69 @@ class AcademicPipelineTUI:
         self.run_configured_flow()
 
 
+    def menu_r13(self) -> None:
+        """TUI R13: usa CLI oficial, sem shell ou estado paralelo de autorização."""
+        from academic_pipeline import r13_interface as r13
+        from academic_pipeline.cli import main as cli_main
+
+        def ask(label, default=""):
+            value = ui.input_text("Motor científico R13", label, default=default, path_completion=False)
+            if value is None:
+                raise ValueError("Operação cancelada")
+            return value.strip() or default
+
+        def run(argv):
+            output = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    code = cli_main(argv)
+            except SystemExit as exc:
+                code = exc.code
+            ui.message("Resultado R13", f"Código: {code}\n\n{output.getvalue()}", width=126)
+            return code
+
+        while True:
+            action = ui.menu("Motor científico R13", "Configure uma cópia do TOML ou execute uma etapa. Autorização e cobrança são independentes.",
+                [("configurar", "Criar cópia opt-in pelo Wizard", []), ("bibliografia_configurar", "Bibliografia R13 — configurar cópia offline", []), ("bibliografia_verificar", "Bibliografia R13 — verificar configuração", [])] + [(op, op, []) for op in r13.OPERATIONS] + [("back", "Voltar", ["0", "q"])], width=126)
+            if action in (None, "back"):
+                return
+            try:
+                if action == "bibliografia_configurar":
+                    from academic_pipeline.r13_bibliographic_interface import collect
+                    ui.message("TOML bibliográfico R13", json.dumps(collect(ask), ensure_ascii=False, indent=2))
+                    continue
+                if action == "bibliografia_verificar":
+                    run(["cientifico", "bibliografia-r13", "verificar", "--config", ask("Caminho do TOML bibliográfico R13")])
+                    continue
+                if action == "configurar":
+                    report = r13.collect(ask)
+                    ui.message("TOML R13 criado", json.dumps(report, ensure_ascii=False, indent=2))
+                    continue
+                cfg = ask("Caminho do TOML R13")
+                ref = ask("Plano nativo ou manifesto metodológico JSON (relativo ao projeto)")
+                fields = {"reference": ref}
+                if action != "preparar":
+                    fields["session"] = ask("Diretório privado da sessão, fora do projeto")
+                    if action.startswith("modelo-"):
+                        fields["output"] = ask("Caminho novo do modelo JSON, fora do projeto")
+                        if action == "modelo-autorizacao" and ui.confirm("Correção documental", "Vincular sessão corretiva concluída?", default=False):
+                            fields["correction"] = {"sessao": ask("Diretório da sessão corretiva"), "autorizacao": ask("Autorização JSON da correção"), "checkpoint_sha256": ask("SHA-256 do checkpoint corretivo")}
+                    else:
+                        fields["auth"] = ask("Caminho da declaração de autorização JSON")
+                argv = r13.route_args(cfg, action, **fields)
+                if action in r13.PAID:
+                    check = list(argv); check[2] = r13.PAID[action][0]
+                    if run(check) != 0:
+                        continue
+                    if not ui.confirm("Envio e cobrança", "A próxima etapa pode transmitir trechos e gerar cobrança. Confira a autorização e os hashes:\n" + shlex.join(argv) + "\nProsseguir?", default=False):
+                        continue
+                    literal = ask("Digite exatamente " + r13.PAID[action][1])
+                    initialize = ui.confirm("Sessão", "Iniciar sessão nova? Não = retomar sessão existente.", default=False)
+                    argv = r13.paid_args(argv, verified=True, confirmation=literal, initialize=initialize)
+                run(argv)
+            except (ValueError, OSError, KeyError) as exc:
+                ui.message("Operação R13 recusada", str(exc))
+
     def menu_cientifico(self) -> None:
         """Interface das operações do CLI científico; nenhum estado científico paralelo."""
         from academic_pipeline.scientific_workflow import STAGES
@@ -1380,6 +1443,7 @@ class AcademicPipelineTUI:
                     ("validation", "[4] Validação e prompts — checar TOML, diretivas e prompt lock", ["4", "v"]),
                     ("production", "[5] Produção técnica — gerar, importar triagem, renderizar ou recompilar", ["5", "g"]),
                     ("scientific", "[7] Fluxo científico — estado, etapas e aprovações", ["7", "c"]),
+                    ("r13", "[8] Motor científico R13 — configuração, correção e redação supervisionada", ["8"]),
                     ("outputs", "[6] Saídas e relatórios — abrir PDF, DOCX, ORG, logs e pastas", ["6", "o"]),
                     ("exit", "[0] Sair", ["0", "q"]),
                 ],
@@ -1390,6 +1454,9 @@ class AcademicPipelineTUI:
 
             if choice == "scientific":
                 self.menu_cientifico()
+
+            elif choice == "r13":
+                self.menu_r13()
 
             elif choice == "prisma_article":
                 self.menu_prisma_article_flow()

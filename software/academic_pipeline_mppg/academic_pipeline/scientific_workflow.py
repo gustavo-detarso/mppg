@@ -90,6 +90,8 @@ class Workflow:
             for n in v: integer(n,'intervalo')
             if v[1]<v[0]: raise ValueError('Intervalo invertido')
         cfg=tomllib.loads(self.paths['config'].read_text(encoding='utf-8'))
+        from .r13_config import require_legacy
+        require_legacy(cfg, self.paths['config'].parent)
         if cfg.get('pipeline',{}).get('executar_documento') is not False: raise ValueError('Exigido TOML de pesquisa sem geração de documento')
         prefix=cfg.get('paths',{}).get('research_prefix') or 'relatorio_prisma'
         if not isinstance(prefix,str) or not prefix or Path(prefix).name!=prefix or prefix in ('.','..'): raise ValueError('Prefixo inválido')

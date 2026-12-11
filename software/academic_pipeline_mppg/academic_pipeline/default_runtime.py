@@ -1277,7 +1277,10 @@ def _refs_apply_runtime_policy(cfg: dict[str, Any]) -> dict[str, Any]:
 _refs_original_load_config = load_config
 def load_config(path: Path) -> dict[str, Any]:
     from academic_pipeline.document_orchestration import load_config_impl as _impl_load_config
-    return _impl_load_config({**globals(), **locals()}, path)
+    cfg = _impl_load_config({**globals(), **locals()}, path)
+    from .r13_config import require_legacy
+    require_legacy(cfg, Path(path).resolve().parent)
+    return cfg
 
 
 # Impede a construção física do .bib. Um Path sentinela mantém compatibilidade
@@ -1354,6 +1357,14 @@ def run_default(argv: Sequence[str] | None = None) -> int:
 
     forwarded = list(sys.argv[1:] if argv is None else argv)
     forwarded = [str(item) for item in forwarded]
+    # R13-G.2: não permitir que um TOML opt-in seja executado pelo legado.
+    from .r13_config import guard_default_args, ConfigError
+    from .cli_parser import build_parser
+    try:
+        guard_default_args(build_parser(pipeline_version=PIPELINE_VERSION).parse_known_args(forwarded)[0])
+    except (ConfigError, OSError, tomllib.TOMLDecodeError) as exc:
+        print(f"Configuração recusada: {exc}", file=sys.stderr)
+        return 2
     original_argv = list(sys.argv)
     program = original_argv[0] if original_argv else "academic-pipeline"
     sys.argv = [program, *forwarded]
